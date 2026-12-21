@@ -1049,18 +1049,11 @@
             }
           }
 
-          if (cleanedOld && cleanedOld !== cleanedNew && allowReassign) {
-            const oldSchoolRef = doc(db, "schools", cleanedOld);
-            const oldSnap = await tx.get(oldSchoolRef);
-            if (oldSnap.exists() && (oldSnap.data() || {}).ownerUid === user.uid) {
-              tx.delete(oldSchoolRef);
-            }
-          }
-
           tx.set(newSchoolRef, {
             schoolNum: cleanedNew,
             ownerUid: user.uid,
             ownerEmail: emailKey,
+            previousSchoolNum: cleanedOld && cleanedOld !== cleanedNew && allowReassign ? cleanedOld : null,
             updatedAt: Date.now()
           }, { merge: true });
 
@@ -1231,6 +1224,7 @@
         await loadOrCreateUserProfile(cred.user, true, null);
         if (window.__wadiaaRoleBlocked) return;
         if (!cred.user.emailVerified) {
+          setAccountStatusUI(false, "بانتظار التأكيد");
           verifyAlertBox.style.display = "block";
           showAuthMsg("يرجى تأكيد بريدك الإلكتروني أولاً لتفعيل صلاحيات المدير.", true);
           return;
