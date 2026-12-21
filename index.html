@@ -15,6 +15,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jsqr/1.4.0/jsQR.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
   <style>
     :root {
@@ -335,7 +336,7 @@
     .profile-item { background: #ffffff; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
     .profile-label { font-size: 11px; font-weight: 700; color: var(--muted); }
     .profile-value { font-size: 13px; font-weight: 800; color: var(--navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .auth-logout-btn  { margin-top: 8px; width: 100%; padding: 9px; border: none; border-radius: 9px; background: #b91c1c; color: #ffffff; font-family: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+    .auth-logout-btn { margin-top: 8px; width: 100%; padding: 9px; border: none; border-radius: 9px; background: #b91c1c; color: #ffffff; font-family: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
     .auth-delete-btn { margin-top: 8px; width: 100%; padding: 9px; border: none; border-radius: 9px; background: #7c2d12; color: #ffffff; font-family: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
     #auth-msg { margin-top: 10px; padding: 9px 11px; border-radius: 9px; font-size: 12.5px; font-weight: 700; text-align: center; display: none; }
     #auth-msg.error { display: block; background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
@@ -1009,8 +1010,28 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence, deleteUser } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-    import { getFirestore, doc, getDoc, setDoc, deleteDoc, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import {
+      getAuth,
+      createUserWithEmailAndPassword,
+      signInWithEmailAndPassword,
+      sendPasswordResetEmail,
+      sendEmailVerification,
+      signOut,
+      onAuthStateChanged,
+      setPersistence,
+      browserLocalPersistence,
+      deleteUser,
+      reauthenticateWithCredential,
+      EmailAuthProvider
+    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+    import {
+      getFirestore,
+      doc,
+      getDoc,
+      setDoc,
+      deleteDoc,
+      runTransaction
+    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAlVAJaYSSJq-ezXVV2Cel6s2KAAjmecf4",
@@ -1075,35 +1096,61 @@
     }
 
     async function deleteAccountWithSchool(user) {
-      if (!user) return;
+      if (!user || !user.email) return;
+      const currentPassword = prompt("لحماية حسابك، يرجى إدخال كلمة المرور الحالية لتأكيد الحذف النهائي:");
+      if (!currentPassword) {
+        showAuthMsg("تم إلغاء عملية الحذف.", false);
+        return;
+      }
+
+      deleteBtn.disabled = true;
       try {
+        const credential = EmailAuthProvider.credential(user.email, currentPassword);
+        await reauthenticateWithCredential(user, credential);
+
         const uid = user.uid;
+        const emailKey = (user.email || "").trim().toLowerCase();
         const snap = await getDoc(doc(db, "users", uid));
-        let schoolNum = null;
+        let schoolNum = "";
         if (snap.exists()) {
-          const d = snap.data();
-          schoolNum = d.schoolNum;
+          schoolNum = cleanSchoolNum((snap.data() || {}).schoolNum);
+        }
+        if (!schoolNum) {
+          schoolNum = cleanSchoolNum(localStorage.getItem("wadiaa_fixed_school_num_v1") || "");
         }
 
         if (schoolNum) {
-          const schoolRef = doc(db, "schools", String(schoolNum).trim());
+          const schoolRef = doc(db, "schools", schoolNum);
           await deleteDoc(schoolRef).catch((e) => console.warn("Failed to delete school doc:", e));
         }
 
         await deleteDoc(doc(db, "users", uid)).catch((e) => console.warn("Failed to delete user doc:", e));
+        if (emailKey) {
+          await deleteDoc(doc(db, "users", emailKey)).catch((e) => console.warn("Failed to delete email user doc:", e));
+        }
+
         await deleteUser(user);
 
         manualLogoutInProgress = true;
+        try { localStorage.removeItem("wadiaa_director_profile_" + uid); } catch (_) {}
         clearDirectorLocalSession();
         window.wadiaaSyncProfile(null);
         setAccountStatusUI(false, "الحساب");
         sessionBox.classList.add("hidden-view");
+        verifyAlertBox.style.display = "none";
         window.wadiaaSetAuthFormsVisible(true);
-        showAuthMsg("تم حذف الحساب ورقم المدرسة نهائياً من النظام.", false);
+        showAuthMsg("تم حذف الحساب ورقم المدرسة نهائياً من Firebase.", false);
       } catch (err) {
-        showAuthMsg("تعذر حذف الحساب: " + (err.code || err.message), true);
+        if (err && (err.code === "auth/wrong-password" || err.code === "auth/invalid-credential")) {
+          showAuthMsg("كلمة المرور الحالية غير صحيحة.", true);
+        } else if (err && err.code === "auth/too-many-requests") {
+          showAuthMsg("تم رفض الطلبات مؤقتاً بسبب كثرة المحاولات. حاول لاحقاً.", true);
+        } else {
+          showAuthMsg("تعذر حذف الحساب: " + (err.code || err.message), true);
+        }
       } finally {
         manualLogoutInProgress = false;
+        deleteBtn.disabled = false;
       }
     }
 
