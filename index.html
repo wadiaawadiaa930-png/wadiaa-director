@@ -828,7 +828,7 @@
           const prof = JSON.parse(localStorage.getItem(WADIAA_PROTOCOL.PROFILE_KEY) || "{}");
           window.wadiaaSyncProfile({ ...prof, schoolNum: cleaned });
         } catch (_) {}
-        showScanFeedback(`تم حفظ وتجميد رقم المدرسة (${cleaned}) بنجاح.`, false);
+        showScanFeedback(`تم حفظ وتجميد رقم المدرسة (${cleaned}) ومزامنته في Firebase بنجاح.`, false);
       });
     }
 
@@ -982,7 +982,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
     import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-    import { getFirestore, doc, getDoc, setDoc, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { getFirestore, doc, getDoc, setDoc, deleteDoc, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAlVAJaYSSJq-ezXVV2Cel6s2KAAjmecf4",
@@ -1035,6 +1035,9 @@
       if (!cleanedNew) return { ok: false, message: "رقم المدرسة غير صالح." };
 
       const newSchoolRef = doc(db, "schools", cleanedNew);
+      const oldSchoolRef = (cleanedOld && cleanedOld !== cleanedNew && allowReassign)
+        ? doc(db, "schools", cleanedOld)
+        : null;
       const userRef = doc(db, "users", user.uid);
       const emailKey = (user.email || "").trim().toLowerCase();
       const emailRef = emailKey ? doc(db, "users", emailKey) : null;
@@ -1049,11 +1052,18 @@
             }
           }
 
+          if (oldSchoolRef) {
+            const oldSnap = await tx.get(oldSchoolRef);
+            if (oldSnap.exists() && (oldSnap.data() || {}).ownerUid === user.uid) {
+              tx.delete(oldSchoolRef);
+            }
+          }
+
           tx.set(newSchoolRef, {
             schoolNum: cleanedNew,
             ownerUid: user.uid,
             ownerEmail: emailKey,
-            previousSchoolNum: cleanedOld && cleanedOld !== cleanedNew && allowReassign ? cleanedOld : null,
+            previousSchoolNum: oldSchoolRef ? cleanedOld : null,
             updatedAt: Date.now()
           }, { merge: true });
 
@@ -1073,6 +1083,12 @@
             }, { merge: true });
           }
         });
+
+        try {
+          const uidLocalKey = "wadiaa_director_profile_" + user.uid;
+          const cached = JSON.parse(localStorage.getItem(uidLocalKey) || "{}");
+          localStorage.setItem(uidLocalKey, JSON.stringify({ ...cached, schoolNum: cleanedNew, appRole: "director" }));
+        } catch (_) {}
 
         return { ok: true };
       } catch (err) {
