@@ -396,6 +396,89 @@
       pointer-events: auto;
       touch-action: none;
     }
+
+    .encode-box {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 14px;
+      border: 1.5px solid var(--border);
+      background: #f7fafd;
+    }
+    .encode-box h2 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--navy);
+    }
+    .encode-field { margin-bottom: 10px; }
+    .encode-field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--navy);
+      margin-bottom: 4px;
+    }
+    .encode-field input {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      font-family: inherit;
+      font-size: 13px;
+      background: #ffffff;
+    }
+    .encode-btn-row { display: flex; gap: 8px; }
+    .encode-btn-primary {
+      flex: 1;
+      padding: 10px 12px;
+      border: none;
+      border-radius: 9px;
+      background: var(--navy);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .encode-result {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1.5px solid #000;
+      background: #ffffff;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      text-align: center;
+    }
+    .encode-result.visible { display: flex; }
+    #director-qr-preview {
+      padding: 8px;
+      border: 1px solid #000;
+      border-radius: 8px;
+      background: #ffffff;
+    }
+    #director-qr-preview img, #director-qr-preview canvas {
+      display: block;
+      width: 190px !important;
+      height: 190px !important;
+      image-rendering: pixelated;
+    }
+    .encode-payload {
+      width: 100%;
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      font-family: 'Inter', monospace;
+      font-size: 10.5px;
+      color: var(--muted);
+      direction: ltr;
+      word-break: break-all;
+      text-align: left;
+    }
+
   </style>
 </head>
 <body>
@@ -448,6 +531,34 @@
       </section>
 
       <div id="scan-feedback" class="scan-feedback" role="status" aria-live="polite"></div>
+
+      <section class="encode-box" aria-label="تشفير رمز QR برقم المدرسة">
+        <h2>تشفير رمز QR (مرتبط برقم المدرسة)</h2>
+        <form id="director-encode-form">
+          <div class="encode-field">
+            <label for="encode-file-url">رابط الملف (Google Drive أو رابط مباشر)</label>
+            <input id="encode-file-url" type="url" dir="ltr" required placeholder="https://drive.google.com/file/d/.../view" />
+          </div>
+          <div class="encode-field">
+            <label for="encode-file-ref">رقم المرجع (اختياري)</label>
+            <input id="encode-file-ref" type="text" placeholder="مثال: DOC-2026-01" />
+          </div>
+          <div class="encode-btn-row">
+            <button type="submit" class="encode-btn-primary">تشفير وتوليد QR</button>
+            <button type="button" id="btn-encode-clear" class="auth-close-btn">تفريغ</button>
+          </div>
+        </form>
+        <div id="director-encode-result" class="encode-result">
+          <div id="director-qr-preview"></div>
+          <div id="director-encode-meta" style="font-size:12px;font-weight:800;color:#000;" dir="ltr"></div>
+          <div id="director-encode-payload" class="encode-payload"></div>
+          <div class="encode-btn-row" style="width:100%;">
+            <button type="button" id="btn-encode-copy" class="auth-close-btn" style="flex:1;">نسخ الرمز</button>
+            <button type="button" id="btn-encode-download" class="encode-btn-primary" style="flex:1;">تنزيل PNG</button>
+          </div>
+        </div>
+      </section>
+
     </main>
   </div>
 
@@ -590,6 +701,7 @@
       FIXED_PIN_KEY: "wadiaa_fixed_pin_v1",
       FIXED_SCHOOL_KEY: "wadiaa_fixed_school_num_v1",
       PROFILE_KEY: "wadiaa_profile_v1",
+      SESSION_KEY: "wadiaa_director_session_v1",
       APP_ROLE: "director",
       SCHOOL_UNLOCK_PASS: "Wadiaa..002231"
     });
@@ -977,12 +1089,173 @@
       scannerScreen.style.display = "flex";
       activateTab("camera");
     });
+
+    try {
+      const savedSession = JSON.parse(localStorage.getItem(WADIAA_PROTOCOL.SESSION_KEY) || "null");
+      const savedProfile = JSON.parse(localStorage.getItem(WADIAA_PROTOCOL.PROFILE_KEY) || "null");
+      if (savedProfile && String(savedProfile.appRole || "").toLowerCase() === "teacher") {
+        localStorage.removeItem(WADIAA_PROTOCOL.PROFILE_KEY);
+        localStorage.removeItem(WADIAA_PROTOCOL.SESSION_KEY);
+      } else if (savedSession && savedSession.email) {
+        window.__wadiaaSignedIn = true;
+        const chipBtn = document.getElementById("open-auth-modal-btn");
+        const chipLbl = document.getElementById("account-chip-label");
+        const dropEl = document.querySelector(".gallery-dropzone");
+        if (chipBtn) chipBtn.classList.add("signed-in");
+        if (chipLbl) chipLbl.textContent = "متصل";
+        if (dropEl) dropEl.classList.remove("locked");
+        document.getElementById("auth-user-email").textContent = savedSession.email;
+        document.getElementById("auth-session-box").classList.remove("hidden-view");
+        document.getElementById("auth-forms-wrapper").classList.add("hidden-view");
+        if (savedProfile || getActiveSchoolNum()) {
+          window.wadiaaSyncProfile({
+            ...(savedProfile || {}),
+            schoolNum: getActiveSchoolNum() || (savedProfile && savedProfile.schoolNum) || ""
+          });
+        }
+      }
+    } catch (_) {}
+
+    function xorBase64EncodeUtf8(text, key) {
+      const bytes = new TextEncoder().encode(text);
+      const xored = new Uint8Array(bytes.length);
+      for (let i = 0; i < bytes.length; i++) {
+        xored[i] = bytes[i] ^ key.charCodeAt(i % key.length);
+      }
+      let bin = "";
+      for (let i = 0; i < xored.length; i++) bin += String.fromCharCode(xored[i]);
+      return btoa(bin);
+    }
+
+    (function initDirectorEncoder() {
+      const form = document.getElementById("director-encode-form");
+      if (!form) return;
+      const resultBox = document.getElementById("director-encode-result");
+      const qrPreview = document.getElementById("director-qr-preview");
+      const metaEl = document.getElementById("director-encode-meta");
+      const payloadEl = document.getElementById("director-encode-payload");
+      const clearBtn = document.getElementById("btn-encode-clear");
+      const copyBtn = document.getElementById("btn-encode-copy");
+      const downloadBtn = document.getElementById("btn-encode-download");
+
+      let lastEncodedPayload = "";
+      let lastEncodedMeta = { schoolNum: "", pin: "", ref: "" };
+
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (!isAccountReady()) {
+          return promptAuthRequired();
+        }
+        const schoolNum = getActiveSchoolNum();
+        if (!schoolNum) {
+          showScanFeedback("يرجى حفظ رقم المدرسة في إعدادات الحساب أولاً.", true);
+          window.wadiaaSetAuthModalOpen(true);
+          return;
+        }
+        const validUrl = extractValidHttpUrl(document.getElementById("encode-file-url").value);
+        if (!validUrl) {
+          showScanFeedback("يرجى إدخال رابط صحيح يبدأ بـ http:// أو https://.", true);
+          return;
+        }
+        const ref = String(document.getElementById("encode-file-ref").value || "").trim();
+        let pin = cleanPin(localStorage.getItem(WADIAA_PROTOCOL.SHARED_PIN_KEY) || localStorage.getItem(WADIAA_PROTOCOL.FIXED_PIN_KEY) || "");
+        if (!pin) {
+          const arr = new Uint32Array(1);
+          window.crypto.getRandomValues(arr);
+          pin = String(100000 + (arr[0] % 900000));
+          localStorage.setItem(WADIAA_PROTOCOL.SHARED_PIN_KEY, pin);
+          localStorage.setItem(WADIAA_PROTOCOL.FIXED_PIN_KEY, pin);
+        }
+
+        const payloadObj = {
+          v: 4,
+          appRole: "director",
+          url: validUrl,
+          ref,
+          pin,
+          schoolNum
+        };
+        const compositeKey = `${WADIAA_PROTOCOL.BASE_KEY}:${pin}:${schoolNum}`;
+        const encoded = xorBase64EncodeUtf8(JSON.stringify(payloadObj), compositeKey);
+        const payload = `${WADIAA_PROTOCOL.PIN_PREFIX}${pin}:${encoded}`;
+
+        lastEncodedPayload = payload;
+        lastEncodedMeta = { schoolNum, pin, ref };
+
+        qrPreview.innerHTML = "";
+        new QRCode(qrPreview, {
+          text: payload,
+          width: 384,
+          height: 384,
+          colorDark: "#000000",
+          colorLight: "#ffffff",
+          correctLevel: QRCode.CorrectLevel.H
+        });
+
+        metaEl.textContent = `School: #${schoolNum}  |  PIN: ${pin}${ref ? "  |  " + ref : ""}`;
+        payloadEl.textContent = payload;
+        resultBox.classList.add("visible");
+        showScanFeedback("تم تشفير الرمز وربطه برقم المدرسة بنجاح.", false);
+      });
+
+      clearBtn.addEventListener("click", () => {
+        form.reset();
+        resultBox.classList.remove("visible");
+        qrPreview.innerHTML = "";
+        metaEl.textContent = "";
+        payloadEl.textContent = "";
+        lastEncodedPayload = "";
+      });
+
+      copyBtn.addEventListener("click", async () => {
+        if (!lastEncodedPayload) return;
+        try {
+          await navigator.clipboard.writeText(lastEncodedPayload);
+          showScanFeedback("تم نسخ الرمز المشفّر.", false);
+        } catch (_) {
+          showScanFeedback("تعذر النسخ التلقائي.", true);
+        }
+      });
+
+      downloadBtn.addEventListener("click", () => {
+        if (!lastEncodedPayload) return;
+        const src = qrPreview.querySelector("canvas") || qrPreview.querySelector("img");
+        if (!src) return;
+        const out = document.createElement("canvas");
+        out.width = 520;
+        out.height = 610;
+        const ctx = out.getContext("2d");
+        ctx.imageSmoothingEnabled = false;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, out.width, out.height);
+        ctx.strokeStyle = "#000000";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(10, 10, out.width - 20, out.height - 20);
+        ctx.drawImage(src, 68, 38, 384, 384);
+        ctx.fillStyle = "#000000";
+        ctx.font = "bold 22px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`SCHOOL #${lastEncodedMeta.schoolNum} | PIN: ${lastEncodedMeta.pin}`, out.width / 2, 472);
+        ctx.font = "bold 18px sans-serif";
+        ctx.fillText(lastEncodedMeta.ref || "WADIAA DIRECTOR QR", out.width / 2, 514);
+        ctx.font = "600 13px monospace";
+        ctx.fillText("WADIAA_PIN • ECC H • SCHOOL BOUND", out.width / 2, 558);
+
+        const a = document.createElement("a");
+        const safeRef = (lastEncodedMeta.ref || "wadiaa-school-qr").replace(/[^a-zA-Z0-9_-]/g, "_");
+        a.href = out.toDataURL("image/png");
+        a.download = `${safeRef}-${lastEncodedMeta.schoolNum}.png`;
+        a.click();
+        showScanFeedback("تم تنزيل صورة QR.", false);
+      });
+    })();
+
   </script>
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-    import { getFirestore, doc, getDoc, setDoc, deleteDoc, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAlVAJaYSSJq-ezXVV2Cel6s2KAAjmecf4",
@@ -997,6 +1270,8 @@
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
     const db = getFirestore(app);
+
+    try { await setPersistence(auth, browserLocalPersistence); } catch (_) {}
 
     const openAuthBtn = document.getElementById("open-auth-modal-btn");
     const sessionBox = document.getElementById("auth-session-box");
@@ -1014,6 +1289,7 @@
     const loginSubmitBtn = document.getElementById("btn-login-submit");
 
     let currentAuthUser = null;
+    let manualLogoutInProgress = false;
 
     function showAuthMsg(text, isError) { authMsg.textContent = text; authMsg.className = isError ? "error" : "success"; }
     function cleanPin(val) { return String(val || "").trim().replace(/[^a-zA-Z0-9_-]/g, ""); }
@@ -1022,11 +1298,24 @@
     function cleanRole(val) { return val === "female" ? "female" : "male"; }
     function generateSixDigitPin() { const arr = new Uint32Array(1); window.crypto.getRandomValues(arr); return String(100000 + (arr[0] % 900000)); }
 
+    function saveDirectorSession(user) {
+      if (!user) return;
+      try {
+        localStorage.setItem("wadiaa_director_session_v1", JSON.stringify({
+          uid: user.uid,
+          email: (user.email || "").trim().toLowerCase(),
+          emailVerified: Boolean(user.emailVerified),
+          updatedAt: Date.now()
+        }));
+      } catch (_) {}
+    }
+
     function clearDirectorLocalSession() {
       localStorage.removeItem("wadiaa_frozen_pin_v2");
       localStorage.removeItem("wadiaa_fixed_pin_v1");
       localStorage.removeItem("wadiaa_fixed_school_num_v1");
       localStorage.removeItem("wadiaa_profile_v1");
+      localStorage.removeItem("wadiaa_director_session_v1");
     }
 
     async function claimSchoolNumberTransaction(user, newSchoolNum, oldSchoolNum, allowReassign) {
@@ -1114,7 +1403,9 @@
       window.__wadiaaSignedIn = false;
       clearDirectorLocalSession();
       window.wadiaaSyncProfile(null);
+      manualLogoutInProgress = true;
       try { await signOut(auth); } catch (_) {}
+      manualLogoutInProgress = false;
       sessionBox.classList.add("hidden-view");
       verifyAlertBox.style.display = "none";
       window.wadiaaSetAuthFormsVisible(true);
@@ -1208,14 +1499,18 @@
         }
 
         const cred = await createUserWithEmailAndPassword(auth, email, password);
+        saveDirectorSession(cred.user);
         const claim = await claimSchoolNumberTransaction(cred.user, schoolNum, "", false);
         if (!claim.ok) {
           try { await cred.user.delete(); } catch (_) {}
+          manualLogoutInProgress = true;
           await signOut(auth);
+          manualLogoutInProgress = false;
+          clearDirectorLocalSession();
           return showAuthMsg(claim.message, true);
         }
 
-        await sendEmailVerification(cred.user);
+        try { await sendEmailVerification(cred.user); } catch (_) {}
         await loadOrCreateUserProfile(cred.user, true, { firstName, lastName, schoolNum, role });
         if (window.__wadiaaRoleBlocked) return;
         verifyAlertBox.style.display = "block";
@@ -1237,12 +1532,13 @@
       loginSubmitBtn.disabled = true;
       try {
         const cred = await signInWithEmailAndPassword(auth, document.getElementById("login-email").value.trim().toLowerCase(), document.getElementById("login-password").value);
+        saveDirectorSession(cred.user);
         await loadOrCreateUserProfile(cred.user, true, null);
         if (window.__wadiaaRoleBlocked) return;
         if (!cred.user.emailVerified) {
-          setAccountStatusUI(false, "بانتظار التأكيد");
+          setAccountStatusUI(true, "متصل");
           verifyAlertBox.style.display = "block";
-          showAuthMsg("يرجى تأكيد بريدك الإلكتروني أولاً لتفعيل صلاحيات المدير.", true);
+          showAuthMsg("تم تسجيل الدخول. يُفضّل تأكيد بريدك الإلكتروني أيضاً.", false);
           return;
         }
         window.wadiaaSetAuthModalOpen(false);
@@ -1273,8 +1569,14 @@
     });
 
     logoutBtn.addEventListener("click", async () => {
+      manualLogoutInProgress = true;
       clearDirectorLocalSession();
-      await signOut(auth);
+      window.wadiaaSyncProfile(null);
+      try { await signOut(auth); } catch (_) {}
+      manualLogoutInProgress = false;
+      setAccountStatusUI(false, "الحساب");
+      sessionBox.classList.add("hidden-view");
+      window.wadiaaSetAuthFormsVisible(true);
       showAuthMsg("تم تسجيل الخروج.", false);
     });
 
@@ -1310,6 +1612,7 @@
     btnCheckVerify.addEventListener("click", async () => {
       if (!currentAuthUser) return;
       await currentAuthUser.reload();
+      saveDirectorSession(currentAuthUser);
       if (currentAuthUser.emailVerified) {
         verifyAlertBox.style.display = "none";
         try { await setDoc(doc(db, "users", currentAuthUser.uid), { emailVerified: true, updatedAt: Date.now() }, { merge: true }); } catch (_) {}
@@ -1332,35 +1635,45 @@
       if (galleryDropzoneEl) galleryDropzoneEl.classList.toggle("locked", !isSignedIn);
     }
 
-    setAccountStatusUI(false, "الحساب");
-
     onAuthStateChanged(auth, async (user) => {
       currentAuthUser = user || null;
       if (user) {
+        saveDirectorSession(user);
         userEmailSpan.textContent = user.email || user.uid;
         sessionBox.classList.remove("hidden-view");
         window.wadiaaSetAuthFormsVisible(false);
+        setAccountStatusUI(true, "متصل");
 
-        await user.reload();
+        try { await user.reload(); } catch (_) {}
+        saveDirectorSession(user);
         await loadOrCreateUserProfile(user, true, null);
         if (window.__wadiaaRoleBlocked) return;
 
         if (!user.emailVerified) {
-          setAccountStatusUI(false, "بانتظار التأكيد");
           verifyAlertBox.style.display = "block";
         } else {
-          setAccountStatusUI(true, "متصل");
           verifyAlertBox.style.display = "none";
           window.wadiaaSetAuthModalOpen(false);
         }
       } else {
-        userEmailSpan.textContent = "";
-        if (userPinSpan) userPinSpan.textContent = "";
-        sessionBox.classList.add("hidden-view");
-        verifyAlertBox.style.display = "none";
-        window.wadiaaSetAuthFormsVisible(true);
-        setAccountStatusUI(false, "الحساب");
-        window.wadiaaSyncProfile(null);
+        if (manualLogoutInProgress) {
+          userEmailSpan.textContent = "";
+          if (userPinSpan) userPinSpan.textContent = "";
+          sessionBox.classList.add("hidden-view");
+          verifyAlertBox.style.display = "none";
+          window.wadiaaSetAuthFormsVisible(true);
+          setAccountStatusUI(false, "الحساب");
+          window.wadiaaSyncProfile(null);
+        } else {
+          try {
+            const savedSession = JSON.parse(localStorage.getItem("wadiaa_director_session_v1") || "null");
+            if (!savedSession || !savedSession.email) {
+              setAccountStatusUI(false, "الحساب");
+            }
+          } catch (_) {
+            setAccountStatusUI(false, "الحساب");
+          }
+        }
       }
     });
   </script>
