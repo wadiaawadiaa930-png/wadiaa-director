@@ -469,7 +469,7 @@
   <div id="auth-modal" class="auth-modal-backdrop" role="dialog" aria-modal="true">
     <div class="auth-modal-card">
       <div class="auth-modal-head">
-        <h2 class="auth-modal-title">حساب المدير — وديعة</h2>
+        <h2 class="auth-modal-title">حساب وديعة</h2>
         <button id="close-auth-modal-btn" class="auth-close-btn" type="button">إغلاق</button>
       </div>
 
@@ -731,12 +731,12 @@
     function decryptDirectorPayload(rawText) {
       const directorSchool = getActiveSchoolNum();
       if (!directorSchool) {
-        showScanFeedback("يرجى إدخال رقم المدرسة في إعدادات الحساب لفك التشفير.", true);
+        showScanFeedback("تعذر فك التشفير", true);
         return null;
       }
       const trimmed = String(rawText || "").trim();
       if (!trimmed.startsWith(WADIAA_PROTOCOL.PIN_PREFIX)) {
-        showScanFeedback("صيغة الكود غير مدعومة.", true);
+        showScanFeedback("تعذر فك التشفير", true);
         return null;
       }
       const rest = trimmed.slice(WADIAA_PROTOCOL.PIN_PREFIX.length);
@@ -759,7 +759,7 @@
           if (!parsed || !parsed.url) continue;
           const payloadSchool = cleanDigits(parsed.schoolNum || parsed.school || "");
           if (!payloadSchool || payloadSchool !== directorSchool) {
-            showScanFeedback("هذا الكود تابع لمدرسة أخرى أو يفتقر لرقم المدرسة المطابق.", true);
+            showScanFeedback("تعذر فك التشفير", true);
             return null;
           }
           return {
@@ -771,7 +771,7 @@
         } catch (_) {}
       }
 
-      showScanFeedback("تعذر فك التشفير. رقم المدرسة لا يطابق الكود.", true);
+      showScanFeedback("تعذر فك التشفير", true);
       return null;
     }
 
@@ -1220,9 +1220,26 @@
       } catch (_) { showAuthMsg("بيانات الدخول غير صحيحة.", true); }
     });
 
+    async function isEmailRegisteredForOtherApp(emailKey) {
+      if (!emailKey) return false;
+      try {
+        const snap = await getDoc(doc(db, "users", emailKey));
+        if (!snap.exists()) return false;
+        const d = snap.data() || {};
+        const cloudAppRole = String(d.appRole || "").trim().toLowerCase();
+        const cloudRole = String(d.role || "").trim().toLowerCase();
+        return cloudAppRole === "teacher" || (!cloudAppRole && (cloudRole === "male" || cloudRole === "female" || cloudRole === "teacher"));
+      } catch (_) {
+        return false;
+      }
+    }
+
     forgotBtn.addEventListener("click", async () => {
-      const email = document.getElementById("login-email").value.trim();
+      const email = document.getElementById("login-email").value.trim().toLowerCase();
       if (!email) return showAuthMsg("أدخل بريدك الإلكتروني أولاً.", true);
+      if (await isEmailRegisteredForOtherApp(email)) {
+        return showAuthMsg("هذا البريد مسجّل في تطبيق المعلم ولا يمكن إرسال رابط استعادة كلمة المرور له من تطبيق المدير.", true);
+      }
       await sendPasswordResetEmail(auth, email);
       showAuthMsg("تم إرسال رابط الاستعادة.", false);
     });
