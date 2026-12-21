@@ -587,6 +587,7 @@
 
     const WADIAA_PROTOCOL = Object.freeze({
       BASE_KEY: "WADIAA-2026-KEY",
+      ENC_PREFIX: "WADIAA_ENC:",
       PIN_PREFIX: "WADIAA_PIN:",
       SHARED_PIN_KEY: "wadiaa_frozen_pin_v2",
       FIXED_PIN_KEY: "wadiaa_fixed_pin_v1",
@@ -700,55 +701,89 @@
       return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     }
 
+    function parseDecodedPayload(decodedText, fallbackPin, directorSchool) {
+      const trimmed = String(decodedText || "").trim();
+      if (!trimmed) return null;
+
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (!parsed || !parsed.url) return null;
+        const payloadSchool = cleanDigits(parsed.schoolNum || parsed.school || "");
+        if (!payloadSchool || payloadSchool !== directorSchool) {
+          return { mismatch: true };
+        }
+        return {
+          url: parsed.url,
+          ref: cleanText(parsed.ref || ""),
+          pin: cleanPin(parsed.pin || fallbackPin || ""),
+          schoolNum: directorSchool,
+          teacherName: cleanText(parsed.teacherName || ""),
+          teacherRole: cleanText(parsed.teacherRole || ""),
+          section: cleanText(parsed.section || "")
+        };
+      } catch (_) {
+        return null;
+      }
+    }
+
     function decryptDirectorPayload(rawText) {
       const directorSchool = getActiveSchoolNum();
       if (!directorSchool) {
-        showScanFeedback("تعذر فك التشفير: رقم المدرسة غير مضبوط.", true);
+        showScanFeedback("تعذر فك التشفير: رقم المدرسة غير مضبوط في حساب المدير.", true);
         return null;
       }
 
       const trimmed = String(rawText || "").trim();
-      if (!trimmed.startsWith(WADIAA_PROTOCOL.PIN_PREFIX)) {
+      let qrPin = "";
+      let encodedPart = "";
+      let candidateKeys = [];
+
+      if (trimmed.startsWith(WADIAA_PROTOCOL.PIN_PREFIX)) {
+        const rest = trimmed.slice(WADIAA_PROTOCOL.PIN_PREFIX.length);
+        const colonIdx = rest.indexOf(":");
+        if (colonIdx <= 0) {
+          showScanFeedback("صيغة الرمز غير مدعومة.", true);
+          return null;
+        }
+        qrPin = cleanPin(rest.slice(0, colonIdx));
+        encodedPart = rest.slice(colonIdx + 1).trim();
+        candidateKeys = [
+          `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${directorSchool}:${qrPin}`,
+          `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${directorSchool}`,
+          `${WADIAA_PROTOCOL.BASE_KEY}:${qrPin}:${directorSchool}`,
+          `${WADIAA_PROTOCOL.BASE_KEY}:${directorSchool}`
+        ];
+      } else if (trimmed.startsWith(WADIAA_PROTOCOL.ENC_PREFIX)) {
+        encodedPart = trimmed.slice(WADIAA_PROTOCOL.ENC_PREFIX.length).trim();
+        candidateKeys = [
+          `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${directorSchool}`,
+          `${WADIAA_PROTOCOL.BASE_KEY}:${directorSchool}`
+        ];
+      } else {
         showScanFeedback("صيغة الرمز غير مدعومة.", true);
         return null;
       }
 
-      const rest = trimmed.slice(WADIAA_PROTOCOL.PIN_PREFIX.length);
-      const colonIdx = rest.indexOf(":");
-      if (colonIdx <= 0) return null;
-
-      const qrPin = cleanPin(rest.slice(0, colonIdx));
-      const encodedPart = rest.slice(colonIdx + 1).trim();
-
-      const candidateKeys = [
-        `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${directorSchool}:${qrPin}`,
-        `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${directorSchool}`,
-        `${WADIAA_PROTOCOL.BASE_KEY}:${qrPin}:${directorSchool}`,
-        `${WADIAA_PROTOCOL.BASE_KEY}:${directorSchool}`
-      ];
+      let sawWrongSchool = false;
 
       for (const key of candidateKeys) {
         try {
           const decoded = xorBase64DecodeUtf8(encodedPart, key);
-          const parsed = JSON.parse(decoded);
-          if (!parsed || !parsed.url) continue;
-
-          const payloadSchool = cleanDigits(parsed.schoolNum || parsed.school || "");
-          if (!payloadSchool || payloadSchool !== directorSchool) continue;
-
-          return {
-            url: parsed.url,
-            ref: cleanText(parsed.ref || ""),
-            pin: qrPin,
-            schoolNum: directorSchool,
-            teacherName: cleanText(parsed.teacherName || ""),
-            teacherRole: cleanText(parsed.teacherRole || ""),
-            section: cleanText(parsed.section || "")
-          };
+          const result = parseDecodedPayload(decoded, qrPin, directorSchool);
+          if (!result) continue;
+          if (result.mismatch) {
+            sawWrongSchool = true;
+            continue;
+          }
+          return result;
         } catch (_) {}
       }
 
-      showScanFeedback("تعذر فك التشفير: مفاتيح التطبيق لا تطابق خصائص هذا الرمز.", true);
+      if (sawWrongSchool) {
+        showScanFeedback(`هذا الرمز يخص مدرسة أخرى ولا يطابق رقم مدرستك (${directorSchool}).`, true);
+      } else {
+        showScanFeedback("تعذر فك التشفير: الرمز غير مرتبط برقم مدرستك أو صيغته غير متطابقة.", true);
+      }
       return null;
     }
 
@@ -917,8 +952,9 @@
       filePage.classList.add("active");
       fileStatusMsg.classList.add("visible");
       if (fileTopbarSub) {
-        fileTopbarSub.textContent = [decrypted.ref, decrypted.teacherName, decrypted.section, `PIN: ${decrypted.pin}`, `#${decrypted.schoolNum}`]
-          .filter(Boolean).join(" | ");
+        const parts = [decrypted.ref, decrypted.teacherName, decrypted.section, `#${decrypted.schoolNum}`];
+        if (decrypted.pin) parts.splice(3, 0, `PIN: ${decrypted.pin}`);
+        fileTopbarSub.textContent = parts.filter(Boolean).join(" | ");
       }
       fileFrame.onload = () => fileStatusMsg.classList.remove("visible");
       fileFrame.src = validUrl;
