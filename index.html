@@ -903,7 +903,6 @@
       return true;
     }
 
-    // استقبال النص المشفر المرسل من كاميرا الهاتف أو رابط خارجي في الخلفية بدون إظهاره
     function checkIncomingExternalQr() {
       try {
         const params = new URLSearchParams(window.location.search);
@@ -925,7 +924,6 @@
       } catch (_) {}
     }
 
-    // مسح خفيف على المعالج يمنع تجمد الكاميرا (يفحص كل 250ms وبحجم مصغّر)
     async function launchCamera() {
       if (isStarting || isScanning) return;
       isStarting = true;
@@ -980,7 +978,6 @@
     const galleryDropzone = document.querySelector(".gallery-dropzone");
     galleryDropzone.addEventListener("click", (e) => { if (!isAccountReady()) { e.preventDefault(); e.stopPropagation(); promptAuthRequired(); } });
 
-    // قراءة الصورة من المعرض وتصغيرها تلقائياً لمنع تجمد الهاتف ثم فك التشفير في الخلفية
     galleryFileInput.addEventListener("change", (e) => {
       if (!isAccountReady()) { e.preventDefault(); galleryFileInput.value = ""; return promptAuthRequired(); }
       const f = e.target.files && e.target.files[0];
@@ -1159,26 +1156,17 @@
         await reauthenticateWithCredential(user, credential);
 
         const uid = user.uid;
-        const emailKey = (user.email || "").trim().toLowerCase();
         const snap = await getDoc(doc(db, "users", uid));
-        let schoolNum = "";
-        if (snap.exists()) {
-          schoolNum = cleanSchoolNum((snap.data() || {}).schoolNum);
-        }
+        let schoolNum = snap.exists() ? cleanSchoolNum((snap.data() || {}).schoolNum) : "";
         if (!schoolNum) {
           schoolNum = cleanSchoolNum(localStorage.getItem("wadiaa_fixed_school_num_v1") || "");
         }
 
         if (schoolNum) {
-          const schoolRef = doc(db, "schools", schoolNum);
-          await deleteDoc(schoolRef).catch((e) => console.warn("Failed to delete school doc:", e));
+          await deleteDoc(doc(db, "schools", schoolNum)).catch((e) => console.warn("Failed to delete school doc:", e));
         }
 
         await deleteDoc(doc(db, "users", uid)).catch((e) => console.warn("Failed to delete user doc:", e));
-        if (emailKey) {
-          await deleteDoc(doc(db, "users", emailKey)).catch((e) => console.warn("Failed to delete email user doc:", e));
-        }
-
         await deleteUser(user);
 
         manualLogoutInProgress = true;
@@ -1222,7 +1210,6 @@
         : null;
       const userRef = doc(db, "users", user.uid);
       const emailKey = (user.email || "").trim().toLowerCase();
-      const emailRef = emailKey ? doc(db, "users", emailKey) : null;
 
       try {
         await runTransaction(db, async (tx) => {
@@ -1261,16 +1248,6 @@
             role: "admin",
             updatedAt: Date.now()
           }, { merge: true });
-
-          if (emailRef) {
-            tx.set(emailRef, {
-              schoolNum: cleanedNew,
-              schoolNumLocked: true,
-              appRole: "director",
-              role: "admin",
-              updatedAt: Date.now()
-            }, { merge: true });
-          }
         });
 
         try {
@@ -1331,7 +1308,6 @@
         updatedAt: Date.now()
       };
       await setDoc(doc(db, "users", user.uid), payload, { merge: true });
-      if (emailKey) await setDoc(doc(db, "users", emailKey), payload, { merge: true });
     }
 
     async function loadOrCreateUserProfile(user, allowCreateIfMissing, preferredProfile) {
@@ -1342,19 +1318,21 @@
       let lastName = cleanText(preferredProfile && preferredProfile.lastName);
       let role = preferredProfile && preferredProfile.role ? cleanRole(preferredProfile.role) : "";
 
-      const snap = await getDoc(doc(db, "users", user.uid));
-      if (snap.exists()) {
-        const d = snap.data() || {};
-        if (isTeacherAccountDoc(d)) {
-          await rejectTeacherAccount(user, "هذا الحساب مسجّل كمعلم ولا يُسمح له بالدخول إلى تطبيق المدير.");
-          return;
+      try {
+        const snap = await getDoc(doc(db, "users", user.uid));
+        if (snap.exists()) {
+          const d = snap.data() || {};
+          if (isTeacherAccountDoc(d)) {
+            await rejectTeacherAccount(user, "هذا الحساب مسجّل كمعلم ولا يُسمح له بالدخول إلى تطبيق المدير.");
+            return;
+          }
+          foundPin = cleanPin(d.pin);
+          cloudSchoolNum = cleanSchoolNum(d.schoolNum);
+          firstName = firstName || cleanText(d.firstName);
+          lastName = lastName || cleanText(d.lastName);
+          role = role || cleanRole(d.gender || d.role);
         }
-        foundPin = cleanPin(d.pin);
-        cloudSchoolNum = cleanSchoolNum(d.schoolNum);
-        firstName = firstName || cleanText(d.firstName);
-        lastName = lastName || cleanText(d.lastName);
-        role = role || cleanRole(d.gender || d.role);
-      }
+      } catch (_) {}
 
       let cached = {};
       try { cached = JSON.parse(localStorage.getItem(uidLocalKey) || "{}"); } catch (_) {}
@@ -1398,6 +1376,8 @@
       try {
         const cred = await createUserWithEmailAndPassword(auth, email, password);
         saveDirectorSession(cred.user);
+        setAccountStatusUI(true, "متصل");
+
         const claim = await claimSchoolNumberTransaction(cred.user, schoolNum, "", false);
         if (!claim.ok) {
           try { await cred.user.delete(); } catch (_) {}
@@ -1415,11 +1395,14 @@
         showAuthMsg("تم إنشاء حساب المدير وحجز رقم المدرسة بنجاح! تم إرسال رابط التأكيد إلى بريدك.", false);
         if (typeof window.wadiaaProcessPendingQr === "function") window.wadiaaProcessPendingQr();
       } catch (err) {
-        if (err && err.code === "auth/email-already-in-use") {
-          showAuthMsg("هذا البريد الإلكتروني مسجّل مسبقاً. استخدم «تسجيل الدخول» أو بريداً آخر.", true);
-        } else {
-          showAuthMsg("تعذر إنشاء الحساب: " + (err.code || err.message), true);
-        }
+        const code = err && err.code ? err.code : "";
+        const map = {
+          "auth/email-already-in-use": "هذا البريد الإلكتروني مسجّل مسبقاً. استخدم «تسجيل الدخول» أو بريداً آخر.",
+          "auth/invalid-email": "صيغة البريد الإلكتروني غير صحيحة.",
+          "auth/weak-password": "كلمة المرور ضعيفة (6 أحرف على الأقل).",
+          "auth/operation-not-allowed": "تسجيل الدخول بالبريد وكلمة المرور غير مفعّل في Firebase."
+        };
+        showAuthMsg("تعذر إنشاء الحساب: " + (map[code] || code || err.message), true);
       } finally {
         signupSubmitBtn.disabled = false;
       }
@@ -1432,40 +1415,38 @@
       try {
         const cred = await signInWithEmailAndPassword(auth, document.getElementById("login-email").value.trim().toLowerCase(), document.getElementById("login-password").value);
         saveDirectorSession(cred.user);
+        setAccountStatusUI(true, "متصل");
         await loadOrCreateUserProfile(cred.user, true, null);
         if (window.__wadiaaRoleBlocked) return;
         if (!cred.user.emailVerified) {
-          setAccountStatusUI(true, "متصل");
           verifyAlertBox.style.display = "block";
           showAuthMsg("تم تسجيل الدخول. يُفضّل تأكيد بريدك الإلكتروني أيضاً.", false);
           return;
         }
         window.wadiaaSetAuthModalOpen(false);
         if (typeof window.wadiaaProcessPendingQr === "function") window.wadiaaProcessPendingQr();
-      } catch (_) {
-        showAuthMsg("بيانات الدخول غير صحيحة.", true);
+      } catch (err) {
+        const code = err && err.code ? err.code : "";
+        const map = {
+          "auth/invalid-credential": "بيانات الدخول غير صحيحة.",
+          "auth/user-not-found": "الحساب غير موجود.",
+          "auth/wrong-password": "كلمة المرور غير صحيحة."
+        };
+        showAuthMsg(map[code] || "تعذر تسجيل الدخول: " + (code || err.message), true);
       } finally {
         loginSubmitBtn.disabled = false;
       }
     });
 
-    async function isEmailRegisteredForTeacherApp(emailKey) {
-      if (!emailKey) return false;
-      try {
-        const snap = await getDoc(doc(db, "users", emailKey));
-        if (!snap.exists()) return false;
-        return isTeacherAccountDoc(snap.data() || {});
-      } catch (_) { return false; }
-    }
-
     forgotBtn.addEventListener("click", async () => {
       const email = document.getElementById("login-email").value.trim().toLowerCase();
       if (!email) return showAuthMsg("أدخل بريدك الإلكتروني أولاً.", true);
-      if (await isEmailRegisteredForTeacherApp(email)) {
-        return showAuthMsg("هذا البريد مسجّل في تطبيق المعلم ولا يمكن استعادته من تطبيق المدير.", true);
+      try {
+        await sendPasswordResetEmail(auth, email);
+        showAuthMsg("تم إرسال رابط الاستعادة.", false);
+      } catch (err) {
+        showAuthMsg("تعذر إرسال الرابط: " + (err.code || err.message), true);
       }
-      await sendPasswordResetEmail(auth, email);
-      showAuthMsg("تم إرسال رابط الاستعادة.", false);
     });
 
     logoutBtn.addEventListener("click", async () => {
