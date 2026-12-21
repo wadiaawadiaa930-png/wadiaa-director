@@ -478,7 +478,6 @@
       word-break: break-all;
       text-align: left;
     }
-
   </style>
 </head>
 <body>
@@ -558,7 +557,6 @@
           </div>
         </div>
       </section>
-
     </main>
   </div>
 
@@ -588,7 +586,7 @@
         <div style="display:none;"><strong id="auth-user-pin" dir="ltr"></strong></div>
 
         <div class="auth-field" style="margin-top:10px; margin-bottom:0;">
-          <label for="session-school-num">رقم المدرسة (ثابت لكل مدير)</label>
+          <label for="session-school-num">رقم المدرسة (ثابت ومجمّد لكل مدير)</label>
           <div style="display:flex; gap:6px;">
             <input id="session-school-num" type="text" inputmode="numeric" pattern="[0-9]*" dir="ltr" placeholder="123456" style="flex:1; padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-family:'Inter',monospace; font-weight:700;" />
             <button id="btn-save-school-num" type="button" style="padding:8px 12px; border-radius:8px; border:none; background:var(--teal); color:#fff; font-family:inherit; font-size:12px; font-weight:800; cursor:pointer;">حفظ</button>
@@ -1143,9 +1141,7 @@
 
       form.addEventListener("submit", (e) => {
         e.preventDefault();
-        if (!isAccountReady()) {
-          return promptAuthRequired();
-        }
+        if (!isAccountReady()) return promptAuthRequired();
         const schoolNum = getActiveSchoolNum();
         if (!schoolNum) {
           showScanFeedback("يرجى حفظ رقم المدرسة في إعدادات الحساب أولاً.", true);
@@ -1167,14 +1163,7 @@
           localStorage.setItem(WADIAA_PROTOCOL.FIXED_PIN_KEY, pin);
         }
 
-        const payloadObj = {
-          v: 4,
-          appRole: "director",
-          url: validUrl,
-          ref,
-          pin,
-          schoolNum
-        };
+        const payloadObj = { v: 4, appRole: "director", url: validUrl, ref, pin, schoolNum };
         const compositeKey = `${WADIAA_PROTOCOL.BASE_KEY}:${pin}:${schoolNum}`;
         const encoded = xorBase64EncodeUtf8(JSON.stringify(payloadObj), compositeKey);
         const payload = `${WADIAA_PROTOCOL.PIN_PREFIX}${pin}:${encoded}`;
@@ -1249,7 +1238,6 @@
         showScanFeedback("تم تنزيل صورة QR.", false);
       });
     })();
-
   </script>
 
   <script type="module">
@@ -1335,7 +1323,8 @@
         await runTransaction(db, async (tx) => {
           const newSnap = await tx.get(newSchoolRef);
           if (newSnap.exists()) {
-            const ownerUid = (newSnap.data() || {}).ownerUid;
+            const d = newSnap.data() || {};
+            const ownerUid = d.ownerUid || d.directorUid;
             if (ownerUid && ownerUid !== user.uid) {
               throw new Error("SCHOOL_TAKEN");
             }
@@ -1343,14 +1332,18 @@
 
           if (oldSchoolRef) {
             const oldSnap = await tx.get(oldSchoolRef);
-            if (oldSnap.exists() && (oldSnap.data() || {}).ownerUid === user.uid) {
-              tx.delete(oldSchoolRef);
+            if (oldSnap.exists()) {
+              const od = oldSnap.data() || {};
+              if ((od.ownerUid || od.directorUid) === user.uid) {
+                tx.delete(oldSchoolRef);
+              }
             }
           }
 
           tx.set(newSchoolRef, {
             schoolNum: cleanedNew,
             ownerUid: user.uid,
+            directorUid: user.uid,
             ownerEmail: emailKey,
             previousSchoolNum: oldSchoolRef ? cleanedOld : null,
             updatedAt: Date.now()
@@ -1360,6 +1353,7 @@
             schoolNum: cleanedNew,
             schoolNumLocked: true,
             appRole: "director",
+            role: "admin",
             updatedAt: Date.now()
           }, { merge: true });
 
@@ -1368,6 +1362,7 @@
               schoolNum: cleanedNew,
               schoolNumLocked: true,
               appRole: "director",
+              role: "admin",
               updatedAt: Date.now()
             }, { merge: true });
           }
@@ -1384,7 +1379,7 @@
         if (err && err.message === "SCHOOL_TAKEN") {
           return { ok: false, message: `رقم المدرسة (${cleanedNew}) مسجّل مسبقاً لمدير آخر ولا يمكن تكراره.` };
         }
-        return { ok: false, message: "تعذر التحقق من رقم المدرسة في قاعدة البيانات." };
+        return { ok: false, message: "تعذر التحقق من رقم المدرسة في قاعدة البيانات (تأكد من قواعد Firestore)." };
       }
     }
 
@@ -1395,7 +1390,9 @@
 
     function isTeacherAccountDoc(data) {
       if (!data) return false;
-      return String(data.appRole || "").trim().toLowerCase() === "teacher";
+      const appRole = String(data.appRole || "").trim().toLowerCase();
+      const role = String(data.role || "").trim().toLowerCase();
+      return appRole === "teacher" || (!appRole && (role === "male" || role === "female" || role === "teacher"));
     }
 
     async function rejectTeacherAccount(user, reasonMsg) {
@@ -1423,7 +1420,8 @@
         schoolNumLocked: Boolean(profile.schoolNum),
         firstName: profile.firstName || "",
         lastName: profile.lastName || "",
-        role: cleanRole(profile.role),
+        gender: cleanRole(profile.role),
+        role: "admin",
         appRole: "director",
         updatedAt: Date.now()
       };
@@ -1450,7 +1448,7 @@
         cloudSchoolNum = cleanSchoolNum(d.schoolNum);
         firstName = firstName || cleanText(d.firstName);
         lastName = lastName || cleanText(d.lastName);
-        role = role || cleanRole(d.role);
+        role = role || cleanRole(d.gender || d.role);
       }
 
       let cached = {};
@@ -1493,11 +1491,6 @@
 
       signupSubmitBtn.disabled = true;
       try {
-        const schoolSnap = await getDoc(doc(db, "schools", schoolNum));
-        if (schoolSnap.exists()) {
-          return showAuthMsg(`رقم المدرسة (${schoolNum}) مسجّل مسبقاً لمدير آخر.`, true);
-        }
-
         const cred = await createUserWithEmailAndPassword(auth, email, password);
         saveDirectorSession(cred.user);
         const claim = await claimSchoolNumberTransaction(cred.user, schoolNum, "", false);
