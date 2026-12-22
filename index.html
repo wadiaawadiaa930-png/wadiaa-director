@@ -599,6 +599,9 @@
       UNIFIED_PREFIX: "WADIAA_UNIFIED:",
       ENC_PREFIX: "WADIAA_ENC:",
       PIN_PREFIX: "WADIAA_PIN:",
+      DEFAULT_SOURCE_EMAIL: "wadiaawadiaa930@gmail.com",
+      SOURCE_EMAIL_KEY: "wadiaa_authorized_source_email_v1",
+      SOURCE_VERIFIED_KEY: "wadiaa_authorized_source_verified_v1",
       FIXED_SCHOOL_KEY: "wadiaa_fixed_school_num_v1",
       GEN_SCHOOL_KEY: "wadiaa_gen_school_num_v1",
       PROFILE_KEY: "wadiaa_profile_v1",
@@ -621,6 +624,21 @@
 
     function cleanDigits(v) { return String(v || "").replace(/[^0-9]/g, ""); }
     function cleanText(v) { return String(v || "").trim().replace(/\s+/g, " "); }
+
+    function getAuthorizedSourceEmail() {
+      const cached = String(localStorage.getItem(WADIAA_PROTOCOL.SOURCE_EMAIL_KEY) || "").trim().toLowerCase();
+      return cached || WADIAA_PROTOCOL.DEFAULT_SOURCE_EMAIL;
+    }
+
+    function isAuthorizedSourceVerified() {
+      return localStorage.getItem(WADIAA_PROTOCOL.SOURCE_VERIFIED_KEY) === "1";
+    }
+
+    window.wadiaaSetAuthorizedSourceConfig = function (email, verified) {
+      const cleaned = String(email || "").trim().toLowerCase();
+      if (cleaned) localStorage.setItem(WADIAA_PROTOCOL.SOURCE_EMAIL_KEY, cleaned);
+      localStorage.setItem(WADIAA_PROTOCOL.SOURCE_VERIFIED_KEY, verified ? "1" : "0");
+    };
 
     function setSchoolNumFrozenUI(isFrozen) {
       const locked = Boolean(isFrozen) && !schoolUnlockGranted;
@@ -742,13 +760,19 @@
         if (!effectiveSchool || effectiveSchool !== directorSchool) {
           return { mismatch: true, schoolNum: effectiveSchool };
         }
+        const authorizedEmail = getAuthorizedSourceEmail();
+        const sourceEmail = String(parsed.sourceEmail || "").trim().toLowerCase();
+        if (!isAuthorizedSourceVerified() || !sourceEmail || sourceEmail !== authorizedEmail || parsed.verified !== true) {
+          return { unauthorizedSource: true, sourceEmail, authorizedEmail };
+        }
         return {
           url: parsed.url,
           ref: cleanText(parsed.ref || ""),
           schoolNum: directorSchool,
           teacherName: cleanText(parsed.teacherName || ""),
           teacherRole: cleanText(parsed.teacherRole || ""),
-          section: cleanText(parsed.section || "")
+          section: cleanText(parsed.section || ""),
+          sourceEmail
         };
       } catch (_) {
         return null;
@@ -760,6 +784,10 @@
       const directorEmail = getVerifiedDirectorEmail();
       if (!directorSchool || !directorEmail) {
         showScanFeedback("تعذر فك التشفير: يجب مطابقة البريد المعتمد ورقم المدرسة في حساب المدير.", true);
+        return null;
+      }
+      if (!isAuthorizedSourceVerified()) {
+        showScanFeedback("تعذر التحقق من مصدر المولد المعتمد في Firebase.", true);
         return null;
       }
 
@@ -808,6 +836,10 @@
           const decoded = xorBase64DecodeUtf8(encodedPart, key);
           const result = parseDecodedPayload(decoded, directorSchool, qrHeaderSchool);
           if (!result) continue;
+          if (result.unauthorizedSource) {
+            showScanFeedback(`تم رفض الملف: لم يصدر من الحساب المعتمد (${result.authorizedEmail}) في Firebase.`, true);
+            return null;
+          }
           if (result.mismatch) {
             showScanFeedback(`تمت قراءة الرمز، لكنه يخص مدرسة أخرى ولا يطابق رقم مدرستك (${directorSchool}).`, true);
             return null;
@@ -1137,7 +1169,7 @@
           const code = jsQR(imgData.data, offscreenCanvas.width, offscreenCanvas.height, { inversionAttempts: "attemptBoth" });
           if (code && code.data) {
             if (!handleScannedData(code.data)) {
-              showScanFeedback("تعذر فك التشفير — تحقق من تطابق الرمز مع رقم مدرستك.", true);
+              showScanFeedback("تعذر فك التشفير — تحقق من تطابق الرمز مع رقم مدرستك والمصدر.", true);
             }
           } else {
             showScanFeedback("لم يتم العثور على رمز QR في الصورة.", true);
@@ -1208,8 +1240,29 @@
     const auth = getAuth(app);
     const db = getFirestore(app);
     const DIRECTORY_COLLECTION = "account_directory";
+    const SOURCE_CONFIG_DOC = doc(db, "config", "generator_source");
 
     try { await setPersistence(auth, browserLocalPersistence); } catch (_) {}
+
+    async function loadAuthorizedSourceFromFirestore() {
+      try {
+        const snap = await getDoc(SOURCE_CONFIG_DOC);
+        if (!snap.exists()) {
+          window.wadiaaSetAuthorizedSourceConfig("wadiaawadiaa930@gmail.com", false);
+          return { ok: false, email: "wadiaawadiaa930@gmail.com" };
+        }
+        const data = snap.data() || {};
+        const email = String(data.authorizedEmail || "wadiaawadiaa930@gmail.com").trim().toLowerCase();
+        const verified = Boolean(data.verified && email);
+        window.wadiaaSetAuthorizedSourceConfig(email, verified);
+        return { ok: verified, email };
+      } catch (_) {
+        window.wadiaaSetAuthorizedSourceConfig("wadiaawadiaa930@gmail.com", false);
+        return { ok: false, email: "wadiaawadiaa930@gmail.com" };
+      }
+    }
+
+    loadAuthorizedSourceFromFirestore();
 
     const openAuthBtn = document.getElementById("open-auth-modal-btn");
     const accountChipLabel = document.getElementById("account-chip-label");
@@ -1459,6 +1512,7 @@
     }
 
     async function syncDirectorProfileAfterVerification(user, preferredProfile) {
+      await loadAuthorizedSourceFromFirestore();
       const emailKey = normalizeEmailKey(user.email);
       const uidLocalKey = "wadiaa_director_profile_" + user.uid;
       const pendingDraft = preferredProfile || readPendingDraft(user.uid) || {};
