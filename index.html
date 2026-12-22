@@ -664,6 +664,15 @@
       return cleanDigits(localStorage.getItem(WADIAA_PROTOCOL.FIXED_SCHOOL_KEY) || "");
     }
 
+    function getVerifiedDirectorEmail() {
+      try {
+        const sess = JSON.parse(localStorage.getItem(WADIAA_PROTOCOL.SESSION_KEY) || "{}");
+        return String(sess.email || "").trim().toLowerCase();
+      } catch (_) {
+        return "";
+      }
+    }
+
     window.wadiaaSyncProfile = function (profile) {
       const firstName = cleanText((profile && profile.firstName) || "");
       const lastName = cleanText((profile && profile.lastName) || "");
@@ -748,8 +757,9 @@
 
     function decryptDirectorPayload(rawText) {
       const directorSchool = getActiveSchoolNum();
-      if (!directorSchool) {
-        showScanFeedback("تعذر فك التشفير: رقم المدرسة غير مضبوط في حساب المدير.", true);
+      const directorEmail = getVerifiedDirectorEmail();
+      if (!directorSchool || !directorEmail) {
+        showScanFeedback("تعذر فك التشفير: يجب مطابقة البريد المعتمد ورقم المدرسة في حساب المدير.", true);
         return null;
       }
 
