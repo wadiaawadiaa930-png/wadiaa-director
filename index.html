@@ -1299,13 +1299,10 @@
         if (!ownerUid || (excludeUid && ownerUid === excludeUid)) {
           return { taken: false };
         }
-        const ownerUserSnap = await getDoc(doc(db, "users", ownerUid));
-        if (ownerUserSnap.exists()) {
-          return { taken: true, ownerEmail: String(data.ownerEmail || "") };
-        }
-        return { taken: false };
-      } catch (_) {
-        return { taken: false, checkFailed: true };
+        return { taken: true, ownerEmail: String(data.ownerEmail || "") };
+      } catch (err) {
+        console.error("isSchoolNumberTaken error:", err?.code, err?.message);
+        return { taken: false, checkFailed: true, code: err?.code || "unknown" };
       }
     }
 
@@ -1390,8 +1387,7 @@
             const d = newSnap.data() || {};
             const ownerUid = d.ownerUid || d.directorUid;
             if (ownerUid && ownerUid !== user.uid) {
-              const ownerUserSnap = await tx.get(doc(db, "users", ownerUid));
-              if (ownerUserSnap.exists()) throw new Error("SCHOOL_TAKEN");
+              throw new Error("SCHOOL_TAKEN");
             }
           }
           if (oldSchoolRef) {
@@ -1504,22 +1500,30 @@
       if (!schoolNum) return showAuthMsg("يرجى إدخال رقم المدرسة.", true);
       if (password !== passwordConfirm) return showAuthMsg("كلمتا المرور غير متطابقتين.", true);
       signupSubmitBtn.disabled = true;
+
+      let cred = null;
       try {
         const dirCheck = await checkSharedAccountDirectory(email);
         if (dirCheck.status === "wrong_app" || dirCheck.status === "ok") {
           return showAuthMsg(dirCheck.message || "البريد مسجّل مسبقاً.", true);
         }
 
-        // التحقق المسبق من رقم المدرسة قبل إنشاء الحساب أو إرسال بريد التفعيل
-        const schoolCheck = await isSchoolNumberTaken(schoolNum);
+        // 1. إنشاء الحساب أولاً ليصبح request.auth != null
+        cred = await createUserWithEmailAndPassword(auth, email, password);
+
+        // 2. التحقق من توفر رقم المدرسة بعد تسجيل الدخول
+        const schoolCheck = await isSchoolNumberTaken(schoolNum, cred.user.uid);
         if (schoolCheck.taken) {
+          await deleteUser(cred.user);
+          cred = null;
           return showAuthMsg(`رقم المدرسة (${schoolNum}) مستخدم من طرف حساب آخر. يرجى إدخال رقم مدرسة فارغ غير مسجّل.`, true);
         }
         if (schoolCheck.checkFailed) {
+          await deleteUser(cred.user);
+          cred = null;
           return showAuthMsg("تعذر التحقق من توفر رقم المدرسة حالياً. يرجى المحاولة مرة أخرى.", true);
         }
 
-        const cred = await createUserWithEmailAndPassword(auth, email, password);
         saveDirectorSession(cred.user);
         savePendingDraft(cred.user.uid, { firstName, lastName, schoolNum, role });
         setAccountStatusUI(true, false, "بانتظار التفعيل");
@@ -1528,8 +1532,13 @@
         verifyAlertBox.style.display = "flex";
         showAuthMsg("تم إنشاء الحساب وإرسال رابط التفعيل.", false);
       } catch (err) {
+        if (cred?.user) {
+          try { await deleteUser(cred.user); } catch (_) {}
+        }
         showAuthMsg("تعذر إنشاء الحساب: " + (err.code || err.message), true);
-      } finally { signupSubmitBtn.disabled = false; }
+      } finally {
+        signupSubmitBtn.disabled = false;
+      }
     });
 
     loginForm.addEventListener("submit", async (e) => {
