@@ -753,40 +753,26 @@
       let encodedPart = "";
       let candidateKeys = [];
 
-      // دعم الصيغة الموحدة الجديدة WADIAA_UNIFIED:<school>:<pin>:<directorEnc>|<teacherEnc>
+      // دعم الصيغة الموحدة WADIAA_UNIFIED:<school>:<pin>:<directorEnc>|<teacherEnc>
       if (trimmed.startsWith(WADIAA_PROTOCOL.UNIFIED_PREFIX)) {
         const rest = trimmed.slice(WADIAA_PROTOCOL.UNIFIED_PREFIX.length);
-        const parts = rest.split(":");
-        if (parts.length < 3) {
+        const firstColon = rest.indexOf(":");
+        const secondColon = firstColon > 0 ? rest.indexOf(":", firstColon + 1) : -1;
+        if (firstColon <= 0 || secondColon <= firstColon) {
           showScanFeedback("صيغة الرمز الموحد غير مدعومة.", true);
           return null;
         }
-        const qrSchool = cleanDigits(parts[0]);
+        const qrSchool = cleanDigits(rest.slice(0, firstColon));
         if (qrSchool && qrSchool !== directorSchool) {
           showScanFeedback(`هذا الرمز يخص مدرسة أخرى (${qrSchool}) ولا يطابق رقم مدرستك (${directorSchool}).`, true);
           return null;
         }
-        const encPair = parts.slice(2).join(":");
-        const [directorEnc] = encPair.split("|");
-        encodedPart = (directorEnc || "").trim();
+        const layersPart = rest.slice(secondColon + 1);
+        const pipeIdx = layersPart.indexOf("|");
+        encodedPart = (pipeIdx >= 0 ? layersPart.slice(0, pipeIdx) : layersPart).trim();
         candidateKeys = [
           `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${directorSchool}`,
           `${WADIAA_PROTOCOL.BASE_KEY}:${directorSchool}`
-        ];
-      } else if (trimmed.startsWith(WADIAA_PROTOCOL.PIN_PREFIX)) {
-        const rest = trimmed.slice(WADIAA_PROTOCOL.PIN_PREFIX.length);
-        const colonIdx = rest.indexOf(":");
-        if (colonIdx <= 0) {
-          showScanFeedback("صيغة الرمز غير مدعومة.", true);
-          return null;
-        }
-        const qrPin = rest.slice(0, colonIdx).trim();
-        encodedPart = rest.slice(colonIdx + 1).trim();
-        candidateKeys = [
-          `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${directorSchool}`,
-          `${WADIAA_PROTOCOL.BASE_KEY}:${directorSchool}`,
-          `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${directorSchool}:${qrPin}`,
-          `${WADIAA_PROTOCOL.BASE_KEY}:${qrPin}:${directorSchool}`
         ];
       } else if (trimmed.startsWith(WADIAA_PROTOCOL.ENC_PREFIX)) {
         encodedPart = trimmed.slice(WADIAA_PROTOCOL.ENC_PREFIX.length).trim();
@@ -794,6 +780,9 @@
           `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${directorSchool}`,
           `${WADIAA_PROTOCOL.BASE_KEY}:${directorSchool}`
         ];
+      } else if (trimmed.startsWith(WADIAA_PROTOCOL.PIN_PREFIX)) {
+        showScanFeedback("هذا الرمز مخصّص لتطبيق المعلم ولا يُفتح في تطبيق المدير.", true);
+        return null;
       } else {
         showScanFeedback("صيغة الرمز غير مدعومة.", true);
         return null;
