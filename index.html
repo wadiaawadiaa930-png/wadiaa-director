@@ -753,7 +753,7 @@
       let encodedPart = "";
       let candidateKeys = [];
 
-      // دعم الصيغة الموحدة WADIAA_UNIFIED:<school>:<pin>:<directorEnc>|<teacherEnc>
+      // دعم الصيغة الموحدة WADIAA_UNIFIED:<school>:<pin>:<directorEnc>|<teacherEnc> مع تجاهل PIN
       if (trimmed.startsWith(WADIAA_PROTOCOL.UNIFIED_PREFIX)) {
         const rest = trimmed.slice(WADIAA_PROTOCOL.UNIFIED_PREFIX.length);
         const firstColon = rest.indexOf(":");
