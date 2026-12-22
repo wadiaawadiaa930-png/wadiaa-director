@@ -758,7 +758,6 @@
       let qrHeaderSchool = "";
       let candidateKeys = [];
 
-      // قراءة جميع الأكواد المشفرة وتفكيك طبقة المدير، مع اشتراط تطابق رقم المدرسة قبل فتح الرابط
       if (trimmed.startsWith(WADIAA_PROTOCOL.UNIFIED_PREFIX)) {
         const rest = trimmed.slice(WADIAA_PROTOCOL.UNIFIED_PREFIX.length);
         const firstColon = rest.indexOf(":");
@@ -775,12 +774,6 @@
           `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${directorSchool}`,
           `${WADIAA_PROTOCOL.BASE_KEY}:${directorSchool}`
         ];
-        if (qrHeaderSchool && qrHeaderSchool !== directorSchool) {
-          candidateKeys.push(
-            `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${qrHeaderSchool}`,
-            `${WADIAA_PROTOCOL.BASE_KEY}:${qrHeaderSchool}`
-          );
-        }
       } else if (trimmed.startsWith(WADIAA_PROTOCOL.ENC_PREFIX)) {
         encodedPart = trimmed.slice(WADIAA_PROTOCOL.ENC_PREFIX.length).trim();
         candidateKeys = [
@@ -795,7 +788,10 @@
         return null;
       }
 
-      let sawWrongSchool = qrHeaderSchool ? (qrHeaderSchool !== directorSchool) : false;
+      if (qrHeaderSchool && qrHeaderSchool !== directorSchool) {
+        showScanFeedback(`الرمز يخص مدرسة أخرى (${qrHeaderSchool}) ولا يطابق رقم مدرستك (${directorSchool}).`, true);
+        return null;
+      }
 
       for (const key of candidateKeys) {
         try {
@@ -803,18 +799,14 @@
           const result = parseDecodedPayload(decoded, directorSchool, qrHeaderSchool);
           if (!result) continue;
           if (result.mismatch) {
-            sawWrongSchool = true;
-            continue;
+            showScanFeedback(`تمت قراءة الرمز، لكنه يخص مدرسة أخرى ولا يطابق رقم مدرستك (${directorSchool}).`, true);
+            return null;
           }
           return result;
         } catch (_) {}
       }
 
-      if (sawWrongSchool) {
-        showScanFeedback(`تمت قراءة الرمز، لكنه يخص مدرسة أخرى ولا يطابق رقم مدرستك (${directorSchool}) — تم منع الدخول إلى الرابط.`, true);
-      } else {
-        showScanFeedback("تعذر فك التشفير: الرمز غير مرتبط برقم مدرستك أو صيغته غير متطابقة.", true);
-      }
+      showScanFeedback("تعذر فك التشفير: الرمز غير مرتبط برقم مدرستك أو صيغته غير متطابقة.", true);
       return null;
     }
 
