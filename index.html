@@ -721,7 +721,7 @@
       return trimmed;
     }
 
-    function parseDecodedPayload(decodedText, directorSchool) {
+    function parseDecodedPayload(decodedText, directorSchool, qrHeaderSchool) {
       const trimmed = String(decodedText || "").trim();
       if (!trimmed) return null;
 
@@ -729,8 +729,9 @@
         const parsed = JSON.parse(trimmed);
         if (!parsed || !parsed.url) return null;
         const payloadSchool = cleanDigits(parsed.schoolNum || parsed.school || "");
-        if (!payloadSchool || payloadSchool !== directorSchool) {
-          return { mismatch: true };
+        const effectiveSchool = payloadSchool || cleanDigits(qrHeaderSchool || "");
+        if (!effectiveSchool || effectiveSchool !== directorSchool) {
+          return { mismatch: true, schoolNum: effectiveSchool };
         }
         return {
           url: parsed.url,
@@ -754,9 +755,10 @@
 
       const trimmed = extractEncryptedToken(rawText);
       let encodedPart = "";
+      let qrHeaderSchool = "";
       let candidateKeys = [];
 
-      // دعم الصيغة الموحدة WADIAA_UNIFIED:<school>:<pin>:<directorEnc>|<teacherEnc> مع تجاهل PIN
+      // قراءة جميع الأكواد المشفرة وتفكيك طبقة المدير، مع اشتراط تطابق رقم المدرسة قبل فتح الرابط
       if (trimmed.startsWith(WADIAA_PROTOCOL.UNIFIED_PREFIX)) {
         const rest = trimmed.slice(WADIAA_PROTOCOL.UNIFIED_PREFIX.length);
         const firstColon = rest.indexOf(":");
@@ -765,11 +767,7 @@
           showScanFeedback("صيغة الرمز الموحد غير مدعومة.", true);
           return null;
         }
-        const qrSchool = cleanDigits(rest.slice(0, firstColon));
-        if (qrSchool && qrSchool !== directorSchool) {
-          showScanFeedback(`هذا الرمز يخص مدرسة أخرى (${qrSchool}) ولا يطابق رقم مدرستك (${directorSchool}).`, true);
-          return null;
-        }
+        qrHeaderSchool = cleanDigits(rest.slice(0, firstColon));
         const layersPart = rest.slice(secondColon + 1);
         const pipeIdx = layersPart.indexOf("|");
         encodedPart = (pipeIdx >= 0 ? layersPart.slice(0, pipeIdx) : layersPart).trim();
@@ -777,6 +775,12 @@
           `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${directorSchool}`,
           `${WADIAA_PROTOCOL.BASE_KEY}:${directorSchool}`
         ];
+        if (qrHeaderSchool && qrHeaderSchool !== directorSchool) {
+          candidateKeys.push(
+            `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${qrHeaderSchool}`,
+            `${WADIAA_PROTOCOL.BASE_KEY}:${qrHeaderSchool}`
+          );
+        }
       } else if (trimmed.startsWith(WADIAA_PROTOCOL.ENC_PREFIX)) {
         encodedPart = trimmed.slice(WADIAA_PROTOCOL.ENC_PREFIX.length).trim();
         candidateKeys = [
@@ -791,12 +795,12 @@
         return null;
       }
 
-      let sawWrongSchool = false;
+      let sawWrongSchool = qrHeaderSchool ? (qrHeaderSchool !== directorSchool) : false;
 
       for (const key of candidateKeys) {
         try {
           const decoded = xorBase64DecodeUtf8(encodedPart, key);
-          const result = parseDecodedPayload(decoded, directorSchool);
+          const result = parseDecodedPayload(decoded, directorSchool, qrHeaderSchool);
           if (!result) continue;
           if (result.mismatch) {
             sawWrongSchool = true;
@@ -807,7 +811,7 @@
       }
 
       if (sawWrongSchool) {
-        showScanFeedback(`هذا الرمز يخص مدرسة أخرى ولا يطابق رقم مدرستك (${directorSchool}).`, true);
+        showScanFeedback(`تمت قراءة الرمز، لكنه يخص مدرسة أخرى ولا يطابق رقم مدرستك (${directorSchool}) — تم منع الدخول إلى الرابط.`, true);
       } else {
         showScanFeedback("تعذر فك التشفير: الرمز غير مرتبط برقم مدرستك أو صيغته غير متطابقة.", true);
       }
@@ -1013,6 +1017,13 @@
       }
       const decrypted = decryptDirectorPayload(rawQrValue);
       if (!decrypted) return false;
+
+      const directorSchool = getActiveSchoolNum();
+      if (!directorSchool || cleanDigits(decrypted.schoolNum) !== directorSchool) {
+        showScanFeedback("تمت قراءة الرمز، لكن رقم المدرسة غير متطابق — تم منع الدخول إلى الرابط.", true);
+        return false;
+      }
+
       const validUrl = extractValidHttpUrl(decrypted.url);
       if (!validUrl) return false;
       stopCameraTracks();
@@ -1508,10 +1519,8 @@
           return showAuthMsg(dirCheck.message || "البريد مسجّل مسبقاً.", true);
         }
 
-        // 1. إنشاء الحساب أولاً ليصبح request.auth != null
         cred = await createUserWithEmailAndPassword(auth, email, password);
 
-        // 2. التحقق من توفر رقم المدرسة بعد تسجيل الدخول
         const schoolCheck = await isSchoolNumberTaken(schoolNum, cred.user.uid);
         if (schoolCheck.taken) {
           await deleteUser(cred.user);
