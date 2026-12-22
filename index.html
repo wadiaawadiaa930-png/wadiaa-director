@@ -481,7 +481,7 @@
         </div>
         <div style="margin-top:4px;">الحساب: <span id="auth-user-email"></span></div>
 
-        <div id="verify-alert-box" style="display:none; margin-top:8px; display:none; gap:6px;">
+        <div id="verify-alert-box" style="display:none; margin-top:8px; gap:6px;">
           <button id="btn-resend-verify" type="button" style="padding:5px 9px; font-size:11.5px; background:#fff; border:1px solid var(--border); border-radius:6px; cursor:pointer; font-family:inherit; font-weight:700; color:var(--navy);">إعادة إرسال الرابط</button>
           <button id="btn-check-verify" type="button" style="padding:5px 9px; font-size:11.5px; background:#fff; border:1px solid var(--border); border-radius:6px; cursor:pointer; font-family:inherit; font-weight:700; color:var(--navy);">تم التأكيد؟ تحقّق ومزامنة</button>
         </div>
@@ -600,6 +600,7 @@
       ENC_PREFIX: "WADIAA_ENC:",
       PIN_PREFIX: "WADIAA_PIN:",
       FIXED_SCHOOL_KEY: "wadiaa_fixed_school_num_v1",
+      GEN_SCHOOL_KEY: "wadiaa_gen_school_num_v1",
       PROFILE_KEY: "wadiaa_profile_v1",
       SESSION_KEY: "wadiaa_director_session_v1",
       APP_ROLE: "director"
@@ -671,10 +672,12 @@
 
       if (schoolNum) {
         localStorage.setItem(WADIAA_PROTOCOL.FIXED_SCHOOL_KEY, schoolNum);
+        localStorage.setItem(WADIAA_PROTOCOL.GEN_SCHOOL_KEY, schoolNum);
         if (sessionSchoolInput) sessionSchoolInput.value = schoolNum;
         setSchoolNumFrozenUI(true);
       } else {
         localStorage.removeItem(WADIAA_PROTOCOL.FIXED_SCHOOL_KEY);
+        localStorage.removeItem(WADIAA_PROTOCOL.GEN_SCHOOL_KEY);
         if (sessionSchoolInput) sessionSchoolInput.value = "";
         setSchoolNumFrozenUI(false);
       }
@@ -936,6 +939,7 @@
         schoolUnlockGranted = false;
         sessionSchoolInput.value = cleaned;
         localStorage.setItem(WADIAA_PROTOCOL.FIXED_SCHOOL_KEY, cleaned);
+        localStorage.setItem(WADIAA_PROTOCOL.GEN_SCHOOL_KEY, cleaned);
         try {
           const prof = JSON.parse(localStorage.getItem(WADIAA_PROTOCOL.PROFILE_KEY) || "{}");
           window.wadiaaSyncProfile({ ...prof, schoolNum: cleaned });
@@ -1265,6 +1269,7 @@
 
     function clearDirectorLocalSession() {
       localStorage.removeItem("wadiaa_fixed_school_num_v1");
+      localStorage.removeItem("wadiaa_gen_school_num_v1");
       localStorage.removeItem("wadiaa_profile_v1");
       localStorage.removeItem("wadiaa_director_session_v1");
     }
@@ -1280,6 +1285,27 @@
         return { status: "ok", role: role || "director", uid: snap.data()?.uid || "" };
       } catch (_) {
         return { status: "unknown" };
+      }
+    }
+
+    async function isSchoolNumberTaken(schoolNum, excludeUid = "") {
+      const cleaned = cleanSchoolNum(schoolNum);
+      if (!cleaned) return { taken: false };
+      try {
+        const schoolSnap = await getDoc(doc(db, "schools", cleaned));
+        if (!schoolSnap.exists()) return { taken: false };
+        const data = schoolSnap.data() || {};
+        const ownerUid = String(data.ownerUid || data.directorUid || "").trim();
+        if (!ownerUid || (excludeUid && ownerUid === excludeUid)) {
+          return { taken: false };
+        }
+        const ownerUserSnap = await getDoc(doc(db, "users", ownerUid));
+        if (ownerUserSnap.exists()) {
+          return { taken: true, ownerEmail: String(data.ownerEmail || "") };
+        }
+        return { taken: false };
+      } catch (_) {
+        return { taken: false, checkFailed: true };
       }
     }
 
@@ -1480,14 +1506,26 @@
       signupSubmitBtn.disabled = true;
       try {
         const dirCheck = await checkSharedAccountDirectory(email);
-        if (dirCheck.status === "wrong_app" || dirCheck.status === "ok") return showAuthMsg(dirCheck.message || "البريد مسجّل مسبقاً.", true);
+        if (dirCheck.status === "wrong_app" || dirCheck.status === "ok") {
+          return showAuthMsg(dirCheck.message || "البريد مسجّل مسبقاً.", true);
+        }
+
+        // التحقق المسبق من رقم المدرسة قبل إنشاء الحساب أو إرسال بريد التفعيل
+        const schoolCheck = await isSchoolNumberTaken(schoolNum);
+        if (schoolCheck.taken) {
+          return showAuthMsg(`رقم المدرسة (${schoolNum}) مستخدم من طرف حساب آخر. يرجى إدخال رقم مدرسة فارغ غير مسجّل.`, true);
+        }
+        if (schoolCheck.checkFailed) {
+          return showAuthMsg("تعذر التحقق من توفر رقم المدرسة حالياً. يرجى المحاولة مرة أخرى.", true);
+        }
+
         const cred = await createUserWithEmailAndPassword(auth, email, password);
         saveDirectorSession(cred.user);
         savePendingDraft(cred.user.uid, { firstName, lastName, schoolNum, role });
         setAccountStatusUI(true, false, "بانتظار التفعيل");
         try { await sendEmailVerification(cred.user); } catch (_) {}
         await syncDirectorProfileAfterVerification(cred.user, { firstName, lastName, schoolNum, role });
-        verifyAlertBox.style.display = "block";
+        verifyAlertBox.style.display = "flex";
         showAuthMsg("تم إنشاء الحساب وإرسال رابط التفعيل.", false);
       } catch (err) {
         showAuthMsg("تعذر إنشاء الحساب: " + (err.code || err.message), true);
@@ -1510,7 +1548,7 @@
         setAccountStatusUI(true, verified, verified ? "متصل" : "بانتظار التفعيل");
         await syncDirectorProfileAfterVerification(cred.user, null);
         if (window.__wadiaaRoleBlocked) return;
-        if (!verified) { verifyAlertBox.style.display = "block"; return showAuthMsg("يرجى تأكيد البريد الإلكتروني أولاً.", true); }
+        if (!verified) { verifyAlertBox.style.display = "flex"; return showAuthMsg("يرجى تأكيد البريد الإلكتروني أولاً.", true); }
         window.wadiaaSetAuthModalOpen(false);
         if (typeof window.wadiaaProcessPendingQr === "function") window.wadiaaProcessPendingQr();
       } catch (err) {
@@ -1568,7 +1606,7 @@
         const verified = Boolean(user.emailVerified);
         setAccountStatusUI(true, verified, verified ? "متصل" : "بانتظار التفعيل");
         await syncDirectorProfileAfterVerification(user, null);
-        if (!verified) verifyAlertBox.style.display = "block";
+        if (!verified) verifyAlertBox.style.display = "flex";
         else { verifyAlertBox.style.display = "none"; window.wadiaaSetAuthModalOpen(false); if (typeof window.wadiaaProcessPendingQr === "function") window.wadiaaProcessPendingQr(); }
       } else {
         userEmailSpan.textContent = "";
