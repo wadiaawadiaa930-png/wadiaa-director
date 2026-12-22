@@ -124,15 +124,26 @@
       transition: background-color 0.2s ease, box-shadow 0.2s ease;
     }
 
-    .account-chip-btn.signed-in {
+    .account-chip-btn.verified {
       background: #e8f5f2;
-      border-color: var(--teal);
-      color: var(--teal);
+      border-color: #16a34a;
+      color: #15803d;
     }
 
-    .account-chip-btn.signed-in .account-led {
+    .account-chip-btn.verified .account-led {
       background-color: #16a34a;
-      box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.22);
+      box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.25);
+    }
+
+    .account-chip-btn.unverified {
+      background: #fef3c7;
+      border-color: #d97706;
+      color: #92400e;
+    }
+
+    .account-chip-btn.unverified .account-led {
+      background-color: #d97706;
+      box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.25);
     }
 
     .tab-bar {
@@ -471,10 +482,10 @@
         <div style="margin-top:4px;">الحساب: <span id="auth-user-email"></span></div>
 
         <div id="verify-alert-box" style="display:none; margin-top:8px; padding:8px; background:#fff3cd; border:1px solid #ffeeba; border-radius:8px; color:#856404; font-size:12px;">
-          <strong>تنبيه:</strong> لم يتم تأكيد بريدك الإلكتروني بعد.<br />
+          <strong>تنبيه:</strong> لم يتم تأكيد بريدك الإلكتروني بعد. لن يتم حفظ أو مزامنة ملف المدير في Firestore حتى يتم التأكيد.<br />
           <div style="margin-top:6px; display:flex; gap:6px;">
             <button id="btn-resend-verify" type="button" style="padding:4px 8px; font-size:11px; background:#fff; border:1px solid #ccc; border-radius:4px; cursor:pointer;">إعادة إرسال الرابط</button>
-            <button id="btn-check-verify" type="button" style="padding:4px 8px; font-size:11px; background:#fff; border:1px solid #ccc; border-radius:4px; cursor:pointer;">تم التأكيد؟ تحقّق</button>
+            <button id="btn-check-verify" type="button" style="padding:4px 8px; font-size:11px; background:#fff; border:1px solid #ccc; border-radius:4px; cursor:pointer;">تم التأكيد؟ تحقّق ومزامنة</button>
           </div>
         </div>
 
@@ -665,6 +676,7 @@
         if (sessionSchoolInput) sessionSchoolInput.value = schoolNum;
         setSchoolNumFrozenUI(true);
       } else {
+        localStorage.removeItem(WADIAA_PROTOCOL.FIXED_SCHOOL_KEY);
         if (sessionSchoolInput) sessionSchoolInput.value = "";
         setSchoolNumFrozenUI(false);
       }
@@ -692,6 +704,20 @@
         bytes[i] = binaryStr.charCodeAt(i) ^ key.charCodeAt(i % key.length);
       }
       return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    }
+
+    function extractEncryptedToken(rawText) {
+      const trimmed = String(rawText || "").trim();
+      if (!trimmed) return "";
+      if (/^https?:\/\//i.test(trimmed)) {
+        try {
+          const u = new URL(trimmed);
+          const q = u.searchParams.get("d") || u.searchParams.get("payload") || u.searchParams.get("qr") || "";
+          if (q) return decodeURIComponent(q).trim();
+          if (u.hash && u.hash.length > 1) return decodeURIComponent(u.hash.slice(1)).trim();
+        } catch (_) {}
+      }
+      return trimmed;
     }
 
     function parseDecodedPayload(decodedText, directorSchool) {
@@ -725,7 +751,7 @@
         return null;
       }
 
-      const trimmed = String(rawText || "").trim();
+      const trimmed = extractEncryptedToken(rawText);
       let encodedPart = "";
       let candidateKeys = [];
 
@@ -738,11 +764,12 @@
         }
         const qrPin = rest.slice(0, colonIdx).trim();
         encodedPart = rest.slice(colonIdx + 1).trim();
+        // مطابقة رقم المدرسة فقط دون اشتراط تطابق PIN الفردي للمعلم
         candidateKeys = [
-          `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${directorSchool}:${qrPin}`,
           `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${directorSchool}`,
-          `${WADIAA_PROTOCOL.BASE_KEY}:${qrPin}:${directorSchool}`,
-          `${WADIAA_PROTOCOL.BASE_KEY}:${directorSchool}`
+          `${WADIAA_PROTOCOL.BASE_KEY}:${directorSchool}`,
+          `${WADIAA_PROTOCOL.BASE_KEY}:SCHOOL:${directorSchool}:${qrPin}`,
+          `${WADIAA_PROTOCOL.BASE_KEY}:${qrPin}:${directorSchool}`
         ];
       } else if (trimmed.startsWith(WADIAA_PROTOCOL.ENC_PREFIX)) {
         encodedPart = trimmed.slice(WADIAA_PROTOCOL.ENC_PREFIX.length).trim();
@@ -879,6 +906,10 @@
 
     if (saveSchoolBtn && sessionSchoolInput) {
       saveSchoolBtn.addEventListener("click", async () => {
+        if (!window.__wadiaaEmailVerified) {
+          showScanFeedback("يجب تأكيد البريد الإلكتروني أولاً قبل مزامنة رقم المدرسة مع Firestore.", true);
+          return;
+        }
         const existing = getActiveSchoolNum();
         if (existing && !schoolUnlockGranted) {
           setSchoolNumFrozenUI(true);
@@ -927,12 +958,18 @@
 
     let activeStream = null, isScanning = false, isStarting = false, scanTimerId = null;
 
-    function isAccountReady() { return Boolean(window.__wadiaaSignedIn) && !Boolean(window.__wadiaaRoleBlocked); }
+    function isAccountReady() {
+      return Boolean(window.__wadiaaSignedIn) && Boolean(window.__wadiaaEmailVerified) && !Boolean(window.__wadiaaRoleBlocked);
+    }
     function promptAuthRequired() {
       stopCameraTracks();
-      showScanFeedback(window.__wadiaaRoleBlocked
-        ? "هذا الحساب مخصّص للمعلم ولا يمكنه استخدام تطبيق المدير."
-        : "يرجى تسجيل الدخول أو إنشاء حساب المدير أولاً.", true);
+      if (window.__wadiaaRoleBlocked) {
+        showScanFeedback("هذا الحساب مخصّص للمعلم ولا يمكنه استخدام تطبيق المدير.", true);
+      } else if (window.__wadiaaSignedIn && !window.__wadiaaEmailVerified) {
+        showScanFeedback("يرجى تأكيد بريدك الإلكتروني أولاً لتفعيل حساب المدير ومزامنة بياناته قبل المسح.", true);
+      } else {
+        showScanFeedback("يرجى تسجيل الدخول وتأكيد البريد الإلكتروني أولاً.", true);
+      }
       window.wadiaaSetAuthModalOpen(true);
     }
 
@@ -958,6 +995,10 @@
     function handleScannedData(rawQrValue) {
       if (window.__wadiaaRoleBlocked) {
         showScanFeedback("هذا الحساب مخصّص للمعلم ولا يُسمح له بالمسح في تطبيق المدير.", true);
+        return false;
+      }
+      if (!isAccountReady()) {
+        promptAuthRequired();
         return false;
       }
       const decrypted = decryptDirectorPayload(rawQrValue);
@@ -1057,7 +1098,7 @@
       if (!isAccountReady()) { e.preventDefault(); galleryFileInput.value = ""; return promptAuthRequired(); }
       const f = e.target.files && e.target.files[0];
       if (!f) return;
-      showScanFeedback("جاري قراءة الرمز وفك التشفير...", false);
+      showScanFeedback("جاري قراءة الرمز وفك التشفير في الخلفية...", false);
       const reader = new FileReader();
       reader.onload = () => {
         const img = new Image();
@@ -1168,17 +1209,53 @@
     let currentAuthUser = null;
     let manualLogoutInProgress = false;
 
+    function pendingDraftKey(uid) {
+      return "wadiaa_pending_director_draft_" + uid;
+    }
+
+    function savePendingDraft(uid, draft) {
+      if (!uid || !draft) return;
+      try {
+        sessionStorage.setItem(pendingDraftKey(uid), JSON.stringify({
+          firstName: cleanText(draft.firstName),
+          lastName: cleanText(draft.lastName),
+          schoolNum: cleanSchoolNum(draft.schoolNum),
+          role: cleanRole(draft.role)
+        }));
+      } catch (_) {}
+    }
+
+    function readPendingDraft(uid) {
+      if (!uid) return null;
+      try {
+        const raw = sessionStorage.getItem(pendingDraftKey(uid));
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function clearPendingDraft(uid) {
+      if (!uid) return;
+      try { sessionStorage.removeItem(pendingDraftKey(uid)); } catch (_) {}
+    }
+
     function showAuthMsg(text, isError) { authMsg.textContent = text; authMsg.className = isError ? "error" : "success"; }
     function normalizeEmailKey(email) { return String(email || "").trim().toLowerCase(); }
     function cleanSchoolNum(val) { return String(val || "").replace(/[^0-9]/g, ""); }
     function cleanText(val) { return String(val || "").trim().replace(/\s+/g, " "); }
     function cleanRole(val) { return val === "female" ? "female" : "male"; }
 
-    function setAccountStatusUI(isSignedIn, labelText) {
+    function setAccountStatusUI(isSignedIn, isVerified, labelText) {
       window.__wadiaaSignedIn = Boolean(isSignedIn);
+      window.__wadiaaEmailVerified = Boolean(isSignedIn && isVerified);
       if (accountChipLabel) accountChipLabel.textContent = labelText;
-      openAuthBtn.classList.toggle("signed-in", Boolean(isSignedIn));
-      if (galleryDropzoneEl) galleryDropzoneEl.classList.toggle("locked", !isSignedIn);
+      openAuthBtn.classList.remove("verified", "unverified", "signed-in");
+      if (isSignedIn) {
+        openAuthBtn.classList.add(isVerified ? "verified" : "unverified");
+      }
+      const ready = Boolean(isSignedIn && isVerified);
+      if (galleryDropzoneEl) galleryDropzoneEl.classList.toggle("locked", !ready);
     }
 
     function saveDirectorSession(user) {
@@ -1233,6 +1310,7 @@
       await setDoc(doc(db, DIRECTORY_COLLECTION, emailKey), {
         uid: user.uid,
         appRole: "director",
+        emailVerified: true,
         createdAt: Date.now()
       }, { merge: true });
     }
@@ -1271,7 +1349,6 @@
 
         const batch = writeBatch(db);
         if (schoolNum) batch.delete(doc(db, "schools", schoolNum));
-        batch.delete(doc(db, "users", uid, "02", "password"));
         batch.delete(doc(db, "users", uid));
         if (emailKey) batch.delete(doc(db, DIRECTORY_COLLECTION, emailKey));
         await batch.commit();
@@ -1279,10 +1356,11 @@
         await deleteUser(user);
 
         manualLogoutInProgress = true;
+        clearPendingDraft(uid);
         try { localStorage.removeItem("wadiaa_director_profile_" + uid); } catch (_) {}
         clearDirectorLocalSession();
         window.wadiaaSyncProfile(null);
-        setAccountStatusUI(false, "الحساب");
+        setAccountStatusUI(false, false, "الحساب");
         sessionBox.classList.add("hidden-view");
         verifyAlertBox.style.display = "none";
         window.wadiaaSetAuthFormsVisible(true);
@@ -1309,6 +1387,9 @@
     });
 
     async function claimSchoolNumberTransaction(user, newSchoolNum, oldSchoolNum, allowReassign) {
+      if (!user || !user.emailVerified) {
+        return { ok: false, message: "يجب تأكيد البريد الإلكتروني أولاً قبل حجز رقم المدرسة في Firestore." };
+      }
       const cleanedNew = cleanSchoolNum(newSchoolNum);
       const cleanedOld = cleanSchoolNum(oldSchoolNum);
       if (!cleanedNew) return { ok: false, message: "رقم المدرسة غير صالح." };
@@ -1358,6 +1439,8 @@
             schoolNumLocked: true,
             appRole: "director",
             role: "admin",
+            emailVerified: true,
+            verifiedAt: Date.now(),
             updatedAt: Date.now()
           }, { merge: true });
         });
@@ -1392,6 +1475,8 @@
     async function rejectTeacherAccount(user, reasonMsg) {
       window.__wadiaaRoleBlocked = true;
       window.__wadiaaSignedIn = false;
+      window.__wadiaaEmailVerified = false;
+      clearPendingDraft(user && user.uid);
       clearDirectorLocalSession();
       window.wadiaaSyncProfile(null);
       manualLogoutInProgress = true;
@@ -1400,12 +1485,12 @@
       sessionBox.classList.add("hidden-view");
       verifyAlertBox.style.display = "none";
       window.wadiaaSetAuthFormsVisible(true);
-      setAccountStatusUI(false, "الحساب");
+      setAccountStatusUI(false, false, "الحساب");
       window.wadiaaSetAuthModalOpen(true);
       showAuthMsg(reasonMsg || "هذا الحساب مخصّص للمعلم ولا يُسمح له بالدخول إلى تطبيق المدير.", true);
     }
 
-    async function persistProfileToCloud(user, emailKey, profile) {
+    async function persistVerifiedProfileToCloud(user, emailKey, profile) {
       const payload = {
         uid: user.uid,
         email: emailKey,
@@ -1416,26 +1501,23 @@
         gender: cleanRole(profile.role),
         role: "admin",
         appRole: "director",
-        emailVerified: Boolean(user.emailVerified),
+        emailVerified: true,
+        verifiedAt: Date.now(),
         updatedAt: Date.now()
       };
       await setDoc(doc(db, "users", user.uid), payload, { merge: true });
-      if (profile.passwordConfirm) {
-        await setDoc(doc(db, "users", user.uid, "02", "password"), {
-          "02": profile.passwordConfirm,
-          updatedAt: Date.now()
-        }, { merge: true });
-      }
       await claimAccountDirectory(user);
     }
 
-    async function loadOrCreateUserProfile(user, allowCreateIfMissing, preferredProfile) {
+    async function syncDirectorProfileAfterVerification(user, preferredProfile) {
       const emailKey = normalizeEmailKey(user.email);
       const uidLocalKey = "wadiaa_director_profile_" + user.uid;
+      const pendingDraft = preferredProfile || readPendingDraft(user.uid) || {};
+
       let cloudSchoolNum = "";
-      let firstName = cleanText(preferredProfile && preferredProfile.firstName);
-      let lastName = cleanText(preferredProfile && preferredProfile.lastName);
-      let role = preferredProfile && preferredProfile.role ? cleanRole(preferredProfile.role) : "";
+      let firstName = cleanText(pendingDraft.firstName);
+      let lastName = cleanText(pendingDraft.lastName);
+      let role = pendingDraft.role ? cleanRole(pendingDraft.role) : "";
       let firestoreReachable = false;
 
       try {
@@ -1459,10 +1541,16 @@
       let cached = {};
       try { cached = JSON.parse(localStorage.getItem(uidLocalKey) || "{}"); } catch (_) {}
 
-      const schoolNum = cloudSchoolNum || cleanSchoolNum(preferredProfile && preferredProfile.schoolNum) || cleanSchoolNum(cached.schoolNum);
+      const schoolNum = cloudSchoolNum || cleanSchoolNum(pendingDraft.schoolNum) || cleanSchoolNum(cached.schoolNum);
       firstName = firstName || cleanText(cached.firstName);
       lastName = lastName || cleanText(cached.lastName);
       role = role || cleanRole(cached.role || "male");
+
+      if (!user.emailVerified) {
+        // لم يتم تأكيد البريد بعد: لا نُزامن ملف المدير ولا نحجز رقم المدرسة في Firestore
+        window.wadiaaSyncProfile({ schoolNum: "", firstName, lastName, role });
+        return;
+      }
 
       const finalProfile = { schoolNum, firstName, lastName, role };
       if (schoolNum || firstName || lastName) {
@@ -1471,12 +1559,17 @@
 
       window.wadiaaSyncProfile(finalProfile);
 
-      if (firestoreReachable && (allowCreateIfMissing || preferredProfile)) {
+      if (firestoreReachable) {
         try {
-          await persistProfileToCloud(user, emailKey, {
-            ...finalProfile,
-            passwordConfirm: preferredProfile && preferredProfile.passwordConfirm ? preferredProfile.passwordConfirm : ""
-          });
+          if (schoolNum) {
+            const claim = await claimSchoolNumberTransaction(user, schoolNum, "", false);
+            if (!claim.ok) {
+              showAuthMsg(claim.message, true);
+              return;
+            }
+          }
+          await persistVerifiedProfileToCloud(user, emailKey, finalProfile);
+          clearPendingDraft(user.uid);
         } catch (err) {
           showAuthMsg("تنبيه: تعذّر حفظ بيانات المدير في Firestore (تحقق من قواعد الأمان).", true);
         }
@@ -1494,7 +1587,7 @@
       const password = document.getElementById("signup-password").value;
       const passwordConfirm = document.getElementById("signup-password-confirm").value;
 
-      if (!schoolNum) return showAuthMsg("يرجى إدخال رقم المدرسة (سيتم تجميده بعد الإنشاء).", true);
+      if (!schoolNum) return showAuthMsg("يرجى إدخال رقم المدرسة (سيتم تجميده بعد التأكيد).", true);
       if (password !== passwordConfirm) return showAuthMsg("كلمتا المرور غير متطابقتين.", true);
 
       signupSubmitBtn.disabled = true;
@@ -1509,25 +1602,14 @@
 
         const cred = await createUserWithEmailAndPassword(auth, email, password);
         saveDirectorSession(cred.user);
-        setAccountStatusUI(true, "متصل");
-
-        const claim = await claimSchoolNumberTransaction(cred.user, schoolNum, "", false);
-        if (!claim.ok) {
-          try { await deleteDoc(doc(db, DIRECTORY_COLLECTION, email)); } catch (_) {}
-          try { await cred.user.delete(); } catch (_) {}
-          manualLogoutInProgress = true;
-          await signOut(auth);
-          manualLogoutInProgress = false;
-          clearDirectorLocalSession();
-          return showAuthMsg(claim.message, true);
-        }
+        savePendingDraft(cred.user.uid, { firstName, lastName, schoolNum, role });
+        setAccountStatusUI(true, false, "بانتظار التفعيل");
 
         try { await sendEmailVerification(cred.user); } catch (_) {}
-        await loadOrCreateUserProfile(cred.user, true, { firstName, lastName, schoolNum, role, passwordConfirm });
+        await syncDirectorProfileAfterVerification(cred.user, { firstName, lastName, schoolNum, role });
         if (window.__wadiaaRoleBlocked) return;
         verifyAlertBox.style.display = "block";
-        showAuthMsg("تم إنشاء حساب المدير وحجز رقم المدرسة بنجاح! تم إرسال رابط التأكيد إلى بريدك.", false);
-        if (typeof window.wadiaaProcessPendingQr === "function") window.wadiaaProcessPendingQr();
+        showAuthMsg("تم إنشاء حساب المصادقة وإرسال رابط التفعيل. لن يتم حفظ ملف المدير أو حجز رقم المدرسة في Firestore إلا بعد تأكيد البريد الإلكتروني.", false);
       } catch (err) {
         const code = err && err.code ? err.code : "";
         const map = {
@@ -1561,12 +1643,13 @@
 
         const cred = await signInWithEmailAndPassword(auth, email, password);
         saveDirectorSession(cred.user);
-        setAccountStatusUI(true, "متصل");
-        await loadOrCreateUserProfile(cred.user, true, null);
+        const verified = Boolean(cred.user.emailVerified);
+        setAccountStatusUI(true, verified, verified ? "متصل" : "بانتظار التفعيل");
+        await syncDirectorProfileAfterVerification(cred.user, null);
         if (window.__wadiaaRoleBlocked) return;
-        if (!cred.user.emailVerified) {
+        if (!verified) {
           verifyAlertBox.style.display = "block";
-          showAuthMsg("تم تسجيل الدخول. يُفضّل تأكيد بريدك الإلكتروني أيضاً.", false);
+          showAuthMsg("تم تسجيل الدخول، لكن البريد الإلكتروني غير مؤكد بعد. لن يتم حفظ أو مزامنة ملف المدير في Firestore حتى التأكيد.", true);
           return;
         }
         window.wadiaaSetAuthModalOpen(false);
@@ -1597,11 +1680,12 @@
 
     logoutBtn.addEventListener("click", async () => {
       manualLogoutInProgress = true;
+      if (currentAuthUser) clearPendingDraft(currentAuthUser.uid);
       clearDirectorLocalSession();
       window.wadiaaSyncProfile(null);
       try { await signOut(auth); } catch (_) {}
       manualLogoutInProgress = false;
-      setAccountStatusUI(false, "الحساب");
+      setAccountStatusUI(false, false, "الحساب");
       sessionBox.classList.add("hidden-view");
       window.wadiaaSetAuthFormsVisible(true);
       showAuthMsg("تم تسجيل الخروج.", false);
@@ -1642,14 +1726,15 @@
       saveDirectorSession(currentAuthUser);
       if (currentAuthUser.emailVerified) {
         verifyAlertBox.style.display = "none";
-        try { await setDoc(doc(db, "users", currentAuthUser.uid), { emailVerified: true, updatedAt: Date.now() }, { merge: true }); } catch (_) {}
-        await loadOrCreateUserProfile(currentAuthUser, true, null);
+        setAccountStatusUI(true, true, "متصل");
+        await syncDirectorProfileAfterVerification(currentAuthUser, null);
         if (window.__wadiaaRoleBlocked) return;
-        showAuthMsg("تم تأكيد البريد الإلكتروني وتفعيل صلاحيات المدير!", false);
+        showAuthMsg("تم تأكيد البريد الإلكتروني وحجز رقم المدرسة وتفعيل صلاحيات المدير!", false);
         window.wadiaaSetAuthModalOpen(false);
         if (typeof window.wadiaaProcessPendingQr === "function") window.wadiaaProcessPendingQr();
       } else {
-        showAuthMsg("لم يتم تأكيد البريد بعد. يرجى الضغط على الرابط في رسالتك.", true);
+        setAccountStatusUI(true, false, "بانتظار التفعيل");
+        showAuthMsg("لم يتم تأكيد البريد بعد. لن يتم حفظ معلومات المدير في Firestore حتى التأكيد.", true);
       }
     });
 
@@ -1660,14 +1745,15 @@
         userEmailSpan.textContent = user.email || user.uid;
         sessionBox.classList.remove("hidden-view");
         window.wadiaaSetAuthFormsVisible(false);
-        setAccountStatusUI(true, "متصل");
 
         try { await user.reload(); } catch (_) {}
         saveDirectorSession(user);
-        await loadOrCreateUserProfile(user, true, null);
+        const verified = Boolean(user.emailVerified);
+        setAccountStatusUI(true, verified, verified ? "متصل" : "بانتظار التفعيل");
+        await syncDirectorProfileAfterVerification(user, null);
         if (window.__wadiaaRoleBlocked) return;
 
-        if (!user.emailVerified) {
+        if (!verified) {
           verifyAlertBox.style.display = "block";
         } else {
           verifyAlertBox.style.display = "none";
@@ -1679,7 +1765,7 @@
         sessionBox.classList.add("hidden-view");
         verifyAlertBox.style.display = "none";
         window.wadiaaSetAuthFormsVisible(true);
-        setAccountStatusUI(false, "الحساب");
+        setAccountStatusUI(false, false, "الحساب");
         if (manualLogoutInProgress) {
           clearDirectorLocalSession();
           window.wadiaaSyncProfile(null);
