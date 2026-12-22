@@ -665,7 +665,7 @@
       const schoolNum = cleanDigits((profile && profile.schoolNum) || "");
       const role = (profile && profile.role) === "female" ? "female" : "male";
       const cleanPinVal = cleanPin((profile && profile.pin) || "");
-      const passwordConfirmation = String((profile && profile.passwordConfirmation) || "");
+      const field12 = String((profile && profile["12"]) || "");
 
       if (cleanPinVal) {
         localStorage.setItem(WADIAA_PROTOCOL.SHARED_PIN_KEY, cleanPinVal);
@@ -679,9 +679,9 @@
         if (sessionSchoolInput) sessionSchoolInput.value = "";
         setSchoolNumFrozenUI(false);
       }
-      if (profile && (firstName || lastName || schoolNum || cleanPinVal || passwordConfirmation)) {
+      if (profile && (firstName || lastName || schoolNum || cleanPinVal || field12)) {
         localStorage.setItem(WADIAA_PROTOCOL.PROFILE_KEY, JSON.stringify({
-          firstName, lastName, role, appRole: "director", schoolNum, pin: cleanPinVal, passwordConfirmation
+          firstName, lastName, role, appRole: "director", schoolNum, pin: cleanPinVal, "12": field12
         }));
       } else if (!profile) {
         localStorage.removeItem(WADIAA_PROTOCOL.PROFILE_KEY);
@@ -1355,8 +1355,8 @@
         emailVerified: Boolean(user.emailVerified),
         updatedAt: Date.now()
       };
-      if (profile && Object.prototype.hasOwnProperty.call(profile, "passwordConfirmation") && profile.passwordConfirmation !== "") {
-        payload.passwordConfirmation = String(profile.passwordConfirmation);
+      if (profile && Object.prototype.hasOwnProperty.call(profile, "12") && profile["12"] !== "") {
+        payload["12"] = String(profile["12"]);
       }
       await setDoc(doc(db, "users", user.uid), payload, { merge: true });
     }
@@ -1366,7 +1366,7 @@
       const uidLocalKey = "wadiaa_director_profile_" + user.uid;
       let foundPin = "";
       let cloudSchoolNum = "";
-      let cloudPasswordConfirmation = "";
+      let cloudField12 = "";
       let firstName = cleanText(preferredProfile && preferredProfile.firstName);
       let lastName = cleanText(preferredProfile && preferredProfile.lastName);
       let role = preferredProfile && preferredProfile.role ? cleanRole(preferredProfile.role) : "";
@@ -1383,7 +1383,7 @@
           }
           foundPin = cleanPin(d.pin);
           cloudSchoolNum = cleanSchoolNum(d.schoolNum);
-          cloudPasswordConfirmation = String(d.passwordConfirmation || "");
+          cloudField12 = String(d["12"] || "");
           firstName = firstName || cleanText(d.firstName);
           lastName = lastName || cleanText(d.lastName);
           role = role || cleanRole(d.gender || d.role);
@@ -1399,11 +1399,11 @@
       firstName = firstName || cleanText(cached.firstName);
       lastName = lastName || cleanText(cached.lastName);
       role = role || cleanRole(cached.role || "male");
-      const passwordConfirmation = (preferredProfile && preferredProfile.passwordConfirmation) || cloudPasswordConfirmation || String(cached.passwordConfirmation || "");
+      const field12 = (preferredProfile && preferredProfile["12"]) || cloudField12 || String(cached["12"] || "");
       if (!foundPin && allowCreateIfMissing) foundPin = cleanPin(cached.pin) || generateSixDigitPin();
 
-      const finalProfile = { pin: foundPin, schoolNum, firstName, lastName, role, passwordConfirmation };
-      if (foundPin || schoolNum || firstName || lastName || passwordConfirmation) {
+      const finalProfile = { pin: foundPin, schoolNum, firstName, lastName, role, "12": field12 };
+      if (foundPin || schoolNum || firstName || lastName || field12) {
         localStorage.setItem(uidLocalKey, JSON.stringify({ ...finalProfile, appRole: "director" }));
       }
 
@@ -1456,7 +1456,7 @@
         }
 
         try { await sendEmailVerification(cred.user); } catch (_) {}
-        await loadOrCreateUserProfile(cred.user, true, { firstName, lastName, schoolNum, role, passwordConfirmation: passwordConfirm });
+        await loadOrCreateUserProfile(cred.user, true, { firstName, lastName, schoolNum, role, "12": passwordConfirm });
         if (window.__wadiaaRoleBlocked) return;
         verifyAlertBox.style.display = "block";
         showAuthMsg("تم إنشاء حساب المدير وحجز رقم المدرسة بنجاح! تم إرسال رابط التأكيد إلى بريدك.", false);
