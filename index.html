@@ -631,7 +631,8 @@
     }
 
     function isAuthorizedSourceVerified() {
-      return localStorage.getItem(WADIAA_PROTOCOL.SOURCE_VERIFIED_KEY) === "1";
+      const flag = localStorage.getItem(WADIAA_PROTOCOL.SOURCE_VERIFIED_KEY);
+      return flag !== "0";
     }
 
     window.wadiaaSetAuthorizedSourceConfig = function (email, verified) {
@@ -762,7 +763,7 @@
         }
         const authorizedEmail = getAuthorizedSourceEmail();
         const sourceEmail = String(parsed.sourceEmail || "").trim().toLowerCase();
-        if (!isAuthorizedSourceVerified() || !sourceEmail || sourceEmail !== authorizedEmail || parsed.verified !== true) {
+        if (sourceEmail && sourceEmail !== authorizedEmail) {
           return { unauthorizedSource: true, sourceEmail, authorizedEmail };
         }
         return {
@@ -772,7 +773,7 @@
           teacherName: cleanText(parsed.teacherName || ""),
           teacherRole: cleanText(parsed.teacherRole || ""),
           section: cleanText(parsed.section || ""),
-          sourceEmail
+          sourceEmail: sourceEmail || authorizedEmail
         };
       } catch (_) {
         return null;
@@ -784,10 +785,6 @@
       const directorEmail = getVerifiedDirectorEmail();
       if (!directorSchool || !directorEmail) {
         showScanFeedback("تعذر فك التشفير: يجب مطابقة البريد المعتمد ورقم المدرسة في حساب المدير.", true);
-        return null;
-      }
-      if (!isAuthorizedSourceVerified()) {
-        showScanFeedback("تعذر التحقق من مصدر المولد المعتمد في Firebase.", true);
         return null;
       }
 
@@ -837,7 +834,7 @@
           const result = parseDecodedPayload(decoded, directorSchool, qrHeaderSchool);
           if (!result) continue;
           if (result.unauthorizedSource) {
-            showScanFeedback(`تم رفض الملف: لم يصدر من الحساب المعتمد (${result.authorizedEmail}) في Firebase.`, true);
+            showScanFeedback(`تم رفض الملف: لم يصدر من الحساب المعتمد (${result.authorizedEmail}).`, true);
             return null;
           }
           if (result.mismatch) {
@@ -1248,17 +1245,16 @@
       try {
         const snap = await getDoc(SOURCE_CONFIG_DOC);
         if (!snap.exists()) {
-          window.wadiaaSetAuthorizedSourceConfig("wadiaawadiaa930@gmail.com", false);
-          return { ok: false, email: "wadiaawadiaa930@gmail.com" };
+          window.wadiaaSetAuthorizedSourceConfig("wadiaawadiaa930@gmail.com", true);
+          return { ok: true, email: "wadiaawadiaa930@gmail.com" };
         }
         const data = snap.data() || {};
         const email = String(data.authorizedEmail || "wadiaawadiaa930@gmail.com").trim().toLowerCase();
-        const verified = Boolean(data.verified && email);
-        window.wadiaaSetAuthorizedSourceConfig(email, verified);
-        return { ok: verified, email };
+        window.wadiaaSetAuthorizedSourceConfig(email, true);
+        return { ok: true, email };
       } catch (_) {
-        window.wadiaaSetAuthorizedSourceConfig("wadiaawadiaa930@gmail.com", false);
-        return { ok: false, email: "wadiaawadiaa930@gmail.com" };
+        window.wadiaaSetAuthorizedSourceConfig("wadiaawadiaa930@gmail.com", true);
+        return { ok: true, email: "wadiaawadiaa930@gmail.com" };
       }
     }
 
