@@ -256,7 +256,7 @@
           <button id="btn-open-gear" class="gear-btn" type="button" title="إعدادات الحساب" aria-label="إعدادات الحساب">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"></circle>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l-.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
             </svg>
           </button>
           <button id="close-auth-modal-btn" class="auth-close-btn" type="button">إغلاق</button>
@@ -911,7 +911,7 @@
 
     function promptAuthRequired() {
       stopCameraTracks();
-      if (window.__wadiaaDirRoleBlocked) showScanFeedback("هذا التطبيق مخصص للمعلمين", true);
+      if (window.__wadiaaDirRoleBlocked) showScanFeedback("هذا التطبيق مخصص للمدير (ة)", true);
       else if (window.__wadiaaDirSignedIn && !window.__wadiaaDirEmailVerified) showScanFeedback("يجب تأكيد البريد الإلكتروني أولاً.", true);
       else if (window.__wadiaaDirSignedIn && !window.__wadiaaDirProfileReady) showScanFeedback("جاري مزامنة بيانات الحساب", false);
       else showScanFeedback("يرجى تسجيل الدخول أولاً.", true);
@@ -1235,7 +1235,7 @@
       setAccountStatusUI(false, false, "الحساب");
       sessionBox.classList.add("hidden-view");
       window.wadiaaDirSetAuthFormsVisible(true);
-      showAuthMsg(message || "هذا التطبيق مخصص للمعلمين", true);
+      showAuthMsg(message || "هذا التطبيق مخصص للمدير (ة)", true);
     }
 
     function setAccountStatusUI(isSignedIn, isVerified, labelText) {
@@ -1399,7 +1399,7 @@
       let needsSync = false;
 
       if (await isAccountRegisteredAsTeacher(user.uid)) {
-        return blockAndSignOutRoleConflict("هذا التطبيق مخصص للمعلمين");
+        return blockAndSignOutRoleConflict("هذا التطبيق مخصص للمدير (ة)");
       }
 
       try {
@@ -1407,7 +1407,7 @@
         if (snap.exists()) {
           const d = snap.data() || {};
           if (d.appRole === "teacher" || ["male", "female", "teacher"].includes(String(d.role || "").toLowerCase())) {
-            return blockAndSignOutRoleConflict("هذا التطبيق مخصص للمعلمين");
+            return blockAndSignOutRoleConflict("هذا التطبيق مخصص للمدير (ة)");
           }
           cloudSchool = cleanSchoolNum(d.schoolNum);
           firstName = firstName || cleanText(d.firstName);
@@ -1419,7 +1419,7 @@
       } catch (err) {
         needsSync = true;
         if (err && err.code === "permission-denied") {
-          return blockAndSignOutRoleConflict("هذا التطبيق مخصص للمعلمين");
+          return blockAndSignOutRoleConflict("هذا التطبيق مخصص للمدير (ة)");
         }
         showAuthMsg("تعذر قراءة ملف المدير: " + (err.code || err.message), true);
       }
