@@ -256,7 +256,7 @@
           <button id="btn-open-gear" class="gear-btn" type="button" title="إعدادات الحساب" aria-label="إعدادات الحساب">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"></circle>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l-.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
             </svg>
           </button>
           <button id="close-auth-modal-btn" class="auth-close-btn" type="button">إغلاق</button>
@@ -275,7 +275,7 @@
         <button id="btn-retry-dir-sync" type="button" class="auth-link-btn" style="display:none; margin-top:6px;">إعادة مزامنة وحجز رقم المدرسة الآن</button>
 
         <div id="verify-alert-box" style="display:none; margin-top:8px; padding:8px; background:#fff3cd; border:1px solid #ffeeba; border-radius:8px; color:#856404; font-size:12px;">
-          لم يتم تأكيد بريدك الإلكتروني بعد. لن يُربط رقم المدرسة رسمياً حتى يتم التأكيد.<br />
+          لم يتم تأكيد بريدك الإلكتروني بعد. بمجرد التأكيد سيتم الدخول تلقائياً للحساب.<br />
           <div style="margin-top:6px; display:flex; gap:6px;">
             <button id="btn-resend-verify" type="button" style="padding:4px 8px; font-size:11px; background:#fff; border:1px solid #ccc; border-radius:4px; cursor:pointer;">إعادة إرسال الرابط</button>
             <button id="btn-check-verify" type="button" style="padding:4px 8px; font-size:11px; background:#fff; border:1px solid #ccc; border-radius:4px; cursor:pointer;">تم التأكيد؟ تحقّق</button>
@@ -1085,6 +1085,73 @@
     let currentAuthUser = null;
     let manualLogoutInProgress = false;
     let signupInProgress = false;
+    let verifyPollTimer = null;
+    let verifyCheckInFlight = false;
+
+    function stopAutoVerificationWatcher() {
+      if (verifyPollTimer !== null) {
+        clearInterval(verifyPollTimer);
+        verifyPollTimer = null;
+      }
+    }
+
+    async function completeVerifiedAutoLogin(user) {
+      if (!user) return;
+      stopAutoVerificationWatcher();
+      try { await user.getIdToken(true); } catch (_) {}
+      verifyAlertBox.style.display = "none";
+      setAccountStatusUI(true, true, "متصل");
+      const syncPromise = syncUserProfileAfterVerification(user, null);
+      window.__wadiaaDirAuthSyncPromise = syncPromise;
+      await syncPromise;
+      if (window.__wadiaaDirRoleBlocked) return;
+      showAuthMsg("تم تأكيد الحساب والدخول تلقائياً.", false);
+      window.wadiaaDirShowVerifiedOnce(user.uid);
+      if (getActiveSchoolNum()) {
+        window.wadiaaDirSetAuthModalOpen(false);
+      }
+    }
+
+    async function checkVerificationOnce(silent = true) {
+      if (!currentAuthUser || currentAuthUser.emailVerified || verifyCheckInFlight) return false;
+      verifyCheckInFlight = true;
+      try {
+        await currentAuthUser.reload();
+        if (currentAuthUser.emailVerified) {
+          await completeVerifiedAutoLogin(currentAuthUser);
+          return true;
+        }
+        if (!silent) showAuthMsg("يجب تأكيد البريد الإلكتروني أولاً.", true);
+        return false;
+      } catch (_) {
+        return false;
+      } finally {
+        verifyCheckInFlight = false;
+      }
+    }
+
+    function startAutoVerificationWatcher(user) {
+      stopAutoVerificationWatcher();
+      if (!user || user.emailVerified) return;
+      verifyPollTimer = setInterval(() => {
+        if (!currentAuthUser || currentAuthUser.emailVerified) {
+          stopAutoVerificationWatcher();
+          return;
+        }
+        checkVerificationOnce(true);
+      }, 3000);
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && currentAuthUser && !currentAuthUser.emailVerified) {
+        checkVerificationOnce(true);
+      }
+    });
+    window.addEventListener("focus", () => {
+      if (currentAuthUser && !currentAuthUser.emailVerified) {
+        checkVerificationOnce(true);
+      }
+    });
 
     function clearLocalSessionCache(uid = "") {
       localStorage.removeItem("wadiaa_dir_school_num_v1");
@@ -1146,6 +1213,7 @@
     }
 
     async function blockAndSignOutRoleConflict(message) {
+      stopAutoVerificationWatcher();
       const uid = currentAuthUser?.uid || "";
       window.__wadiaaDirRoleBlocked = true;
       window.__wadiaaDirProfileReady = false;
@@ -1410,13 +1478,7 @@
         if (!currentAuthUser.emailVerified) {
           return showAuthMsg("يجب تأكيد البريد الإلكتروني أولاً.", true);
         }
-        await currentAuthUser.getIdToken(true);
-        const syncPromise = syncUserProfileAfterVerification(currentAuthUser, null);
-        window.__wadiaaDirAuthSyncPromise = syncPromise;
-        await syncPromise;
-        if (!window.__wadiaaDirRoleBlocked && getActiveSchoolNum()) {
-          showAuthMsg("تم تأكيد وحجز رقم المدرسة بنجاح.", false);
-        }
+        await completeVerifiedAutoLogin(currentAuthUser);
       } finally { retryDirSyncBtn.disabled = false; }
     });
 
@@ -1442,8 +1504,14 @@
 
         clearLocalSessionCache();
         const cred = await createUserWithEmailAndPassword(auth, email, password);
+        currentAuthUser = cred.user;
         sessionStorage.setItem("wadiaa_pending_dir_draft_" + cred.user.uid, JSON.stringify({ firstName, lastName, schoolNum, role }));
+
+        userEmailSpan.textContent = cred.user.email || cred.user.uid;
+        sessionBox.classList.remove("hidden-view");
+        window.wadiaaDirSetAuthFormsVisible(false);
         setAccountStatusUI(true, false, "بانتظار التفعيل");
+
         try { await sendEmailVerification(cred.user); } catch (_) {}
 
         const syncPromise = syncUserProfileAfterVerification(cred.user, { firstName, lastName, schoolNum, role });
@@ -1452,7 +1520,8 @@
         if (window.__wadiaaDirRoleBlocked) return;
 
         verifyAlertBox.style.display = "block";
-        showAuthMsg("تم إنشاء الحساب وإرسال رابط التفعيل. لن يُعتمد رقم المدرسة حتى تؤكد البريد ثم تضغط «تم التأكيد؟ تحقّق».", false);
+        showAuthMsg("تم إنشاء الحساب وإرسال رابط التفعيل. بمجرد تأكيد البريد سيتم الدخول تلقائياً.", false);
+        startAutoVerificationWatcher(cred.user);
       } catch (err) {
         showAuthMsg(formatAuthError(err, "تعذر إنشاء الحساب"), true);
       } finally {
@@ -1478,7 +1547,12 @@
         window.__wadiaaDirAuthSyncPromise = syncPromise;
         await syncPromise;
         if (window.__wadiaaDirRoleBlocked) return;
-        if (!verified) { verifyAlertBox.style.display = "block"; return; }
+        if (!verified) {
+          verifyAlertBox.style.display = "block";
+          startAutoVerificationWatcher(cred.user);
+          return;
+        }
+        stopAutoVerificationWatcher();
         window.wadiaaDirShowVerifiedOnce(cred.user.uid);
         if (getActiveSchoolNum()) window.wadiaaDirSetAuthModalOpen(false);
       } catch (err) { showAuthMsg(formatAuthError(err, "تعذر تسجيل الدخول"), true); }
@@ -1493,6 +1567,7 @@
     });
 
     logoutBtn.addEventListener("click", async () => {
+      stopAutoVerificationWatcher();
       manualLogoutInProgress = true;
       clearLocalSessionCache(currentAuthUser?.uid || "");
       window.wadiaaDirSyncProfile(null);
@@ -1519,6 +1594,7 @@
         const verifiedPwd = await window.wadiaaDirVerifyAccountPassword(pwd);
         if (!verifiedPwd) return showAuthMsg("كلمة المرور غير صحيحة.", true);
 
+        stopAutoVerificationWatcher();
         const uid = currentAuthUser.uid;
         const emailKey = normalizeEmailKey(currentAuthUser.email);
         let savedSchool = cleanSchoolNum(localStorage.getItem("wadiaa_dir_school_num_v1"));
@@ -1569,18 +1645,7 @@
     btnResendVerify.addEventListener("click", async () => { if (currentAuthUser) { await sendEmailVerification(currentAuthUser); showAuthMsg("تمت إعادة الإرسال.", false); } });
     btnCheckVerify.addEventListener("click", async () => {
       if (!currentAuthUser) return;
-      await currentAuthUser.reload();
-      if (currentAuthUser.emailVerified) {
-        try { await currentAuthUser.getIdToken(true); } catch (_) {}
-        verifyAlertBox.style.display = "none";
-        setAccountStatusUI(true, true, "متصل");
-        const syncPromise = syncUserProfileAfterVerification(currentAuthUser, null);
-        window.__wadiaaDirAuthSyncPromise = syncPromise;
-        await syncPromise;
-        if (window.__wadiaaDirRoleBlocked) return;
-        window.wadiaaDirShowVerifiedOnce(currentAuthUser.uid);
-        if (getActiveSchoolNum()) window.wadiaaDirSetAuthModalOpen(false);
-      } else showAuthMsg("يجب تأكيد البريد الإلكتروني أولاً.", true);
+      await checkVerificationOnce(false);
     });
 
     onAuthStateChanged(auth, async (user) => {
@@ -1603,12 +1668,19 @@
           setAccountStatusUI(true, verified, verified ? "متصل" : "بانتظار التفعيل");
           await syncUserProfileAfterVerification(user, null);
           if (window.__wadiaaDirRoleBlocked) return;
-          if (!verified) verifyAlertBox.style.display = "block";
-          else { verifyAlertBox.style.display = "none"; window.wadiaaDirShowVerifiedOnce(user.uid); }
+          if (!verified) {
+            verifyAlertBox.style.display = "block";
+            startAutoVerificationWatcher(user);
+          } else {
+            stopAutoVerificationWatcher();
+            verifyAlertBox.style.display = "none";
+            window.wadiaaDirShowVerifiedOnce(user.uid);
+          }
         })();
         window.__wadiaaDirAuthSyncPromise = syncPromise;
         await syncPromise;
       } else {
+        stopAutoVerificationWatcher();
         window.__wadiaaDirAuthSyncPromise = null;
         if (!manualLogoutInProgress) clearLocalSessionCache(prevUid);
         sessionBox.classList.add("hidden-view");
