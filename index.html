@@ -1205,6 +1205,8 @@
         return window.wadiaaDirSyncProfile({ schoolNum, firstName, lastName, role, isVerified: false });
       }
 
+      try { await user.getIdToken(true); } catch (_) {}
+
       if (schoolNum) {
         try {
           const lockRes = await claimOrUpdateDirectorSchoolLock(user.uid, emailKey, role, schoolNum, "");
@@ -1276,7 +1278,11 @@
       try {
         clearLocalSessionCache();
         const cred = await signInWithEmailAndPassword(auth, normalizeEmailKey(document.getElementById("login-email").value), document.getElementById("login-password").value);
+        try { await cred.user.reload(); } catch (_) {}
         const verified = Boolean(cred.user.emailVerified);
+        if (verified) {
+          try { await cred.user.getIdToken(true); } catch (_) {}
+        }
         setAccountStatusUI(true, verified, verified ? "متصل" : "بانتظار التفعيل");
         const syncPromise = syncUserProfileAfterVerification(cred.user, null);
         window.__wadiaaDirAuthSyncPromise = syncPromise;
@@ -1330,7 +1336,6 @@
           if (userSnap.exists()) savedSchool = cleanSchoolNum((userSnap.data() || {}).schoolNum) || savedSchool;
         } catch (_) {}
 
-        // 1. تنظيف Firestore وتحرير قفل المدرسة أولاً أثناء بقاء جلسة المصادقة نشطة
         let firestoreCleanupWarning = "";
         try {
           const batch = writeBatch(db);
@@ -1349,7 +1354,6 @@
           firestoreCleanupWarning = err.code || err.message || "خطأ في التنظيف";
         }
 
-        // 2. حذف حساب Auth بعد التنظيف
         manualLogoutInProgress = true;
         await deleteUser(currentAuthUser);
 
@@ -1377,6 +1381,7 @@
       if (!currentAuthUser) return;
       await currentAuthUser.reload();
       if (currentAuthUser.emailVerified) {
+        try { await currentAuthUser.getIdToken(true); } catch (_) {}
         verifyAlertBox.style.display = "none";
         setAccountStatusUI(true, true, "متصل");
         const syncPromise = syncUserProfileAfterVerification(currentAuthUser, null);
@@ -1397,7 +1402,10 @@
         sessionBox.classList.remove("hidden-view");
         window.wadiaaDirSetAuthFormsVisible(false);
         const syncPromise = (async () => {
-          try { await user.reload(); } catch (_) {}
+          try {
+            await user.reload();
+            if (user.emailVerified) await user.getIdToken(true);
+          } catch (_) {}
           const verified = Boolean(user.emailVerified);
           setAccountStatusUI(true, verified, verified ? "متصل" : "بانتظار التفعيل");
           await syncUserProfileAfterVerification(user, null);
