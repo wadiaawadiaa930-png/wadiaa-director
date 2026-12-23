@@ -415,7 +415,7 @@
       <iframe
         id="file-frame"
         src="about:blank"
-        sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+        sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads"
         allow="autoplay; fullscreen"
         referrerpolicy="no-referrer"
       ></iframe>
@@ -897,14 +897,22 @@
       window.wadiaaDirSetAuthModalOpen(true);
     }
 
+    async function ensureAuthReadyForAction() {
+      if (window.__wadiaaDirAuthSyncPromise) {
+        try { await window.__wadiaaDirAuthSyncPromise; } catch (_) {}
+      }
+      if (!isAccountReady()) {
+        promptAuthRequired();
+        return false;
+      }
+      return true;
+    }
+
     async function handleScannedDataAsync(rawQrValue, sourceLabel = "") {
       if (isVerifyingScan) return false;
       isVerifyingScan = true;
       try {
-        if (window.__wadiaaDirAuthSyncPromise) {
-          try { await window.__wadiaaDirAuthSyncPromise; } catch (_) {}
-        }
-        if (!isAccountReady()) { promptAuthRequired(); return false; }
+        if (!(await ensureAuthReadyForAction())) return false;
         const decrypted = await decryptPayloadAsync(rawQrValue, sourceLabel);
         if (!decrypted) return false;
         const sessionId = createTransientSessionId();
@@ -974,9 +982,9 @@
     }
 
     btnTabCamera.addEventListener("click", () => { btnTabCamera.classList.add("active"); btnTabGallery.classList.remove("active"); panelCamera.classList.add("active"); panelGallery.classList.remove("active"); setCameraPrompt(DEFAULT_CAMERA_LABEL); });
-    btnTabGallery.addEventListener("click", () => { stopCameraTracks(); btnTabGallery.classList.add("active"); btnTabCamera.classList.remove("active"); panelGallery.classList.add("active"); panelCamera.classList.remove("active"); if (!isAccountReady()) promptAuthRequired(); });
-    cameraViewport.addEventListener("click", () => { if (!isAccountReady()) return promptAuthRequired(); launchCamera(); });
-    btnGalleryCapture.addEventListener("click", () => { if (!isAccountReady()) return promptAuthRequired(); galleryCameraInput.value = ""; galleryCameraInput.click(); });
+    btnTabGallery.addEventListener("click", async () => { stopCameraTracks(); btnTabGallery.classList.add("active"); btnTabCamera.classList.remove("active"); panelGallery.classList.add("active"); panelCamera.classList.remove("active"); await ensureAuthReadyForAction(); });
+    cameraViewport.addEventListener("click", async () => { if (!(await ensureAuthReadyForAction())) return; launchCamera(); });
+    btnGalleryCapture.addEventListener("click", async () => { if (!(await ensureAuthReadyForAction())) return; galleryCameraInput.value = ""; galleryCameraInput.click(); });
     galleryFileInput.addEventListener("change", (e) => { const f = e.target.files?.[0]; if (f) scanGalleryFile(f, "المعرض"); });
     galleryCameraInput.addEventListener("change", (e) => { const f = e.target.files?.[0]; if (f) scanGalleryFile(f, "كاميرا المعرض"); });
     backToScanBtn.addEventListener("click", () => {
@@ -1080,6 +1088,23 @@
     function cleanText(val) { return String(val || "").trim().replace(/\s+/g, " "); }
     function normalizeRoleCode(role) { return role === "director_female" || role === "مديرة" ? "director_female" : "director_male"; }
 
+    function formatAuthError(err, fallbackPrefix) {
+      const code = String(err?.code || "");
+      if (code === "auth/email-already-in-use") {
+        return "هذا البريد مسجّل مسبقاً في مشروع Firebase (قد يكون مستخدماً في تطبيق آخر أو بحساب سابق). جرّب «تسجيل الدخول» أو «نسيت كلمة المرور».";
+      }
+      if (code === "auth/user-not-found") {
+        return "هذا البريد غير موجود في Firebase Auth لهذا المشروع.";
+      }
+      if (code === "auth/invalid-credential" || code === "auth/wrong-password") {
+        return "البريد الإلكتروني أو كلمة المرور غير صحيحة.";
+      }
+      if (code === "auth/invalid-email") {
+        return "صيغة البريد الإلكتروني غير صحيحة.";
+      }
+      return `${fallbackPrefix}: ${code || err?.message || "unknown"}`;
+    }
+
     async function isAccountRegisteredAsTeacher(uid) {
       if (!uid) return false;
       try {
@@ -1157,8 +1182,7 @@
         return { ok: true };
       } catch (err) {
         if (err && err.code === "permission-denied") {
-          await blockAndSignOutRoleConflict("تم رفض الوصول: الحساب غير مصرح له في تطبيق المدير.");
-          return { ok: false, reason: "permission-denied", message: "تم رفض الوصول: الحساب غير مصرح له في تطبيق المدير." };
+          return { ok: false, reason: "permission-denied", message: "تعذر حجز رقم المدرسة بسبب قواعد Firestore (permission-denied)." };
         }
         if (err && err.code === "school-already-locked") {
           return { ok: false, reason: "locked", message: "رقم المدرسة مسجل لحساب مدير آخر، لا يمكن تكراره." };
@@ -1166,7 +1190,7 @@
         return {
           ok: false,
           reason: err?.code || "tx_error",
-          message: "تعذر حجز رقم المدرسة بسبب صلاحيات Firestore (" + (err?.code || err?.message || "unknown") + ")."
+          message: "تعذر حجز رقم المدرسة (" + (err?.code || err?.message || "unknown") + ")."
         };
       }
     }
@@ -1233,9 +1257,6 @@
         if (currentAuthUser.emailVerified) await syncSchoolDirectorRecord(uid, updated);
         return { ok: true };
       } catch (err) {
-        if (err && err.code === "permission-denied") {
-          await blockAndSignOutRoleConflict("تم رفض الوصول: الحساب غير مصرح له في تطبيق المدير.");
-        }
         return { ok: false, message: "تعذر الحفظ: " + (err.code || err.message) };
       }
     };
@@ -1285,7 +1306,6 @@
       if (schoolNum) {
         try {
           const lockRes = await claimOrUpdateDirectorSchoolLock(user.uid, emailKey, role, schoolNum, "");
-          if (lockRes.reason === "permission-denied") return;
           if (!lockRes.ok) showAuthMsg(lockRes.message, true);
         } catch (err) {
           showAuthMsg("تعذر حجز رقم المدرسة: " + (err.code || err.message), true);
@@ -1304,9 +1324,6 @@
         await setDoc(doc(db, DIRECTOR_DIRECTORY_COLLECTION, emailKey), { uid: user.uid, appRole: "director", emailVerified: true }, { merge: true });
         await syncSchoolDirectorRecord(user.uid, finalProfile);
       } catch (err) {
-        if (err && err.code === "permission-denied") {
-          return blockAndSignOutRoleConflict("تم رفض الوصول: الحساب غير مصرح له في تطبيق المدير.");
-        }
         showAuthMsg("تحذير مزامنة Firestore: " + (err.code || err.message), true);
       }
       sessionStorage.removeItem("wadiaa_pending_dir_draft_" + user.uid);
@@ -1347,7 +1364,7 @@
         verifyAlertBox.style.display = "block";
         showAuthMsg("تم إنشاء الحساب وحجز رقم المدرسة وإرسال رابط التفعيل.", false);
       } catch (err) {
-        showAuthMsg("تعذر إنشاء الحساب: " + (err.code || err.message), true);
+        showAuthMsg(formatAuthError(err, "تعذر إنشاء الحساب"), true);
       } finally {
         signupSubmitBtn.disabled = false;
       }
@@ -1373,7 +1390,7 @@
         if (!verified) { verifyAlertBox.style.display = "block"; return; }
         window.wadiaaDirShowVerifiedOnce(cred.user.uid);
         window.wadiaaDirSetAuthModalOpen(false);
-      } catch (err) { showAuthMsg("تعذر تسجيل الدخول: " + (err.code || err.message), true); }
+      } catch (err) { showAuthMsg(formatAuthError(err, "تعذر تسجيل الدخول"), true); }
       finally { loginSubmitBtn.disabled = false; }
     });
 
@@ -1381,7 +1398,7 @@
       const email = normalizeEmailKey(document.getElementById("login-email").value);
       if (!email) return showAuthMsg("أدخل بريدك الإلكتروني أولاً.", true);
       try { await sendPasswordResetEmail(auth, email); showAuthMsg("تم إرسال رابط الاستعادة.", false); }
-      catch (err) { showAuthMsg("تعذر الإرسال: " + (err.code || err.message), true); }
+      catch (err) { showAuthMsg(formatAuthError(err, "تعذر الإرسال"), true); }
     });
 
     logoutBtn.addEventListener("click", async () => {
@@ -1453,7 +1470,7 @@
         );
       } catch (err) {
         manualLogoutInProgress = false;
-        showAuthMsg("تعذر الحذف: " + (err.code || err.message), true);
+        showAuthMsg(formatAuthError(err, "تعذر الحذف"), true);
       }
       finally { confirmDeleteBtn.disabled = false; }
     });
