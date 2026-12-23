@@ -315,7 +315,7 @@
           </div>
 
           <div style="margin-bottom:10px;padding-top:8px;border-top:1px solid var(--border);">
-            <label for="edit-school-num-input" style="font-size:11.5px;font-weight:800;display:block;margin-bottom:4px;">رقم المدرسة</label>
+            <label for="edit-school-num-input" style="font-size:11.5px;font-weight:800;display:block;margin-bottom:4px;">رقم المدرسة (تعديل يدوي)</label>
             <input id="edit-school-num-input" type="text" inputmode="numeric" pattern="[0-9]*" dir="ltr" style="width:100%;padding:7px 9px;border-radius:8px;border:1px solid var(--border);font-family:'Inter',monospace;font-weight:700;" />
           </div>
 
@@ -1046,6 +1046,8 @@
     const SCHOOL_TEACHERS_COLLECTION = "school_teachers";
     const SOURCE_CONFIG_DOC = doc(db, "config", "generator_source");
 
+    const MSG_SCHOOL_TAKEN = "هذا الرقم مفعل مع مدرسة أخرى.";
+
     setPersistence(auth, browserLocalPersistence).catch(() => {});
 
     async function loadAuthorizedSourceFromFirestore() {
@@ -1170,10 +1172,6 @@
       galleryDropzoneEl?.classList.toggle("locked", !Boolean(isSignedIn && isVerified));
     }
 
-    /**
-     * فحص مسبق مباشر من التطبيق (بدون Cloud Functions) لمعرفة هل رقم المدرسة محجوز.
-     * يُستخدم قبل إنشاء الحساب لمنع إنشاء حساب جديد على رقم محجوز.
-     */
     async function precheckSchoolAvailabilityBeforeSignup(schoolNum, emailKey) {
       const clean = cleanSchoolNum(schoolNum);
       if (!clean) return { ok: false, message: "أدخل رقم المدرسة أولاً." };
@@ -1183,10 +1181,10 @@
           const data = lockSnap.data() || {};
           const ownerEmail = normalizeEmailKey(data.email || "");
           if (ownerEmail && ownerEmail !== emailKey) {
-            return { ok: false, message: "رقم المدرسة محجوز مسبقاً لحساب مدير آخر، لا يمكن إنشاء الحساب." };
+            return { ok: false, message: MSG_SCHOOL_TAKEN };
           }
           if (!ownerEmail && data.uid) {
-            return { ok: false, message: "رقم المدرسة محجوز مسبقاً، لا يمكن إنشاء الحساب." };
+            return { ok: false, message: MSG_SCHOOL_TAKEN };
           }
         }
         return { ok: true };
@@ -1237,7 +1235,7 @@
           return { ok: false, reason: "permission-denied", message: "تعذر حجز رقم المدرسة بسبب قواعد Firestore (permission-denied)." };
         }
         if (err && err.code === "school-already-locked") {
-          return { ok: false, reason: "locked", message: "رقم المدرسة مسجل لحساب مدير آخر، لا يمكن تكراره." };
+          return { ok: false, reason: "locked", message: MSG_SCHOOL_TAKEN };
         }
         return {
           ok: false,
@@ -1359,7 +1357,6 @@
       lastName = lastName || cleanText(cached.lastName);
       role = normalizeRoleCode(draft.role || cached.role || role);
 
-      // قبل تأكيد البريد: نحفظ مسودة في sessionStorage فقط، ولا نوثق رقم المدرسة في school_directors أو director_school_locks
       if (!user.emailVerified) {
         try {
           await setDoc(doc(db, DIRECTOR_USERS_COLLECTION, user.uid), {
@@ -1443,7 +1440,6 @@
       signupSubmitBtn.disabled = true;
       signupInProgress = true;
       try {
-        // 1) فحص مسبق من التطبيق قبل إنشاء أي حساب في Firebase Auth
         const precheck = await precheckSchoolAvailabilityBeforeSignup(schoolNum, email);
         if (!precheck.ok) {
           return showAuthMsg(precheck.message, true);
