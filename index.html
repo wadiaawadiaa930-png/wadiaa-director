@@ -1159,6 +1159,8 @@
         window.wadiaaDirSyncProfile(updated);
 
         await setDoc(doc(db, DIRECTOR_USERS_COLLECTION, uid), {
+          uid,
+          email: normalizeEmailKey(currentAuthUser.email),
           firstName: nextFirst,
           lastName: nextLast,
           role: nextRole,
@@ -1189,7 +1191,9 @@
           lastName = lastName || cleanText(d.lastName);
           role = normalizeRoleCode(d.role || role);
         }
-      } catch (_) {}
+      } catch (err) {
+        showAuthMsg("تعذر قراءة ملف المدير: " + (err.code || err.message), true);
+      }
 
       const cached = JSON.parse(localStorage.getItem(uidLocalKey) || "{}");
       const schoolNum = cloudSchool || cleanSchoolNum(draft.schoolNum) || cleanSchoolNum(cached.schoolNum) || cleanSchoolNum(localStorage.getItem("wadiaa_dir_school_num_v1"));
@@ -1202,7 +1206,12 @@
       }
 
       if (schoolNum) {
-        try { await claimOrUpdateDirectorSchoolLock(user.uid, emailKey, role, schoolNum, ""); } catch (_) {}
+        try {
+          const lockRes = await claimOrUpdateDirectorSchoolLock(user.uid, emailKey, role, schoolNum, "");
+          if (!lockRes.ok) showAuthMsg(lockRes.message, true);
+        } catch (err) {
+          showAuthMsg("تعذر حجز رقم المدرسة: " + (err.code || err.message), true);
+        }
       }
 
       const finalProfile = { schoolNum, firstName, lastName, role, isVerified: true };
@@ -1216,7 +1225,9 @@
         }, { merge: true });
         await setDoc(doc(db, DIRECTOR_DIRECTORY_COLLECTION, emailKey), { uid: user.uid, emailVerified: true }, { merge: true });
         await syncSchoolDirectorRecord(user.uid, finalProfile);
-      } catch (_) {}
+      } catch (err) {
+        showAuthMsg("تحذير مزامنة Firestore: " + (err.code || err.message), true);
+      }
       sessionStorage.removeItem("wadiaa_pending_dir_draft_" + user.uid);
     }
 
@@ -1319,9 +1330,8 @@
           if (userSnap.exists()) savedSchool = cleanSchoolNum((userSnap.data() || {}).schoolNum) || savedSchool;
         } catch (_) {}
 
-        await deleteUser(currentAuthUser);
-
-        let firestoreCleanupWarning = false;
+        // 1. تنظيف Firestore وتحرير قفل المدرسة أولاً أثناء بقاء جلسة المصادقة نشطة
+        let firestoreCleanupWarning = "";
         try {
           const batch = writeBatch(db);
           batch.delete(doc(db, DIRECTOR_USERS_COLLECTION, uid));
@@ -1335,19 +1345,30 @@
             }
           }
           await batch.commit();
-        } catch (_) { firestoreCleanupWarning = true; }
+        } catch (err) {
+          firestoreCleanupWarning = err.code || err.message || "خطأ في التنظيف";
+        }
+
+        // 2. حذف حساب Auth بعد التنظيف
+        manualLogoutInProgress = true;
+        await deleteUser(currentAuthUser);
 
         clearLocalSessionCache();
         try { localStorage.removeItem("wadiaa_dir_profile_" + uid); } catch (_) {}
         window.wadiaaDirSyncProfile(null);
         setAccountStatusUI(false, false, "الحساب");
+        manualLogoutInProgress = false;
+
         showAuthMsg(
           firestoreCleanupWarning
-            ? "تم حذف الحساب نهائياً، ويُنصح بمراجعة سجل رقم المدرسة في Firestore."
+            ? `تم حذف الحساب نهائياً، لكن تعذر تنظيف بعض سجلات Firestore (${firestoreCleanupWarning}).`
             : "تم حذف الحساب نهائياً وتحرير رقم المدرسة للإدخال اليدوي.",
-          false
+          Boolean(firestoreCleanupWarning)
         );
-      } catch (err) { showAuthMsg("تعذر الحذف: " + (err.code || err.message), true); }
+      } catch (err) {
+        manualLogoutInProgress = false;
+        showAuthMsg("تعذر الحذف: " + (err.code || err.message), true);
+      }
       finally { confirmDeleteBtn.disabled = false; }
     });
 
