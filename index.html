@@ -467,11 +467,13 @@
     window.__wadiaaDirProfileReady = false;
 
     function normalizeRoleCode(role) {
-      return role === "director_female" || role === "مديرة" ? "director_female" : "director_male";
+      const val = String(role || "").trim().toLowerCase();
+      if (val === "director_female" || val === "female" || val === "مديرة") return "director_female";
+      return "director_male";
     }
 
     function normalizeRoleLabel(role) {
-      return normalizeRoleCode(role) === "director_female" ? "مديرة" : "مدير (ة)";
+      return normalizeRoleCode(role) === "director_female" ? "مديرة" : "مدير";
     }
 
     function getAuthorizedSourceEmail() {
@@ -523,12 +525,17 @@
       if (gearUnlockPasswordInput) gearUnlockPasswordInput.value = "";
     }
 
-    function syncRoleLabels(role) {
+    function syncRoleLabels(role, isSignedIn = false) {
       const roleCode = normalizeRoleCode(role);
-      const word = roleCode === "director_female" ? "مديرة" : "مدير (ة)";
+      const word = normalizeRoleLabel(roleCode);
       const modalTitleEl = document.getElementById("auth-modal-title");
-      if (modalTitleEl) modalTitleEl.textContent = `حساب ${word} — وديعة`;
-      document.title = `وديعة | WADIAA — عارض الملفات الذكي (${word})`;
+      const headerLabel = isSignedIn ? word : "المدير (ة)";
+      if (modalTitleEl) {
+        modalTitleEl.textContent = isSignedIn
+          ? `حساب ${word} — وديعة`
+          : "حساب المدير (ة) — وديعة";
+      }
+      document.title = `وديعة | WADIAA — عارض الملفات الذكي (${headerLabel})`;
     }
 
     window.wadiaaDirSyncProfile = function (profile) {
@@ -537,7 +544,8 @@
       const schoolNum = String((profile && profile.schoolNum) || getActiveSchoolNum() || "").replace(/[^0-9]/g, "");
       const roleCode = normalizeRoleCode(profile && profile.role);
       const roleLabel = normalizeRoleLabel(roleCode);
-      syncRoleLabels(roleCode);
+      const hasAccount = Boolean(profile && (profile.isSignedIn || firstName || lastName || schoolNum));
+      syncRoleLabels(roleCode, hasAccount);
 
       if (schoolNum && profile && profile.isVerified !== false) {
         localStorage.setItem(WADIAA_DIRECTOR_PROTOCOL.FIXED_SCHOOL_KEY, schoolNum);
@@ -560,7 +568,7 @@
         closeGearPanels();
       }
 
-      document.getElementById("profile-role").textContent = (profile && (firstName || lastName || schoolNum)) ? roleLabel : "—";
+      document.getElementById("profile-role").textContent = hasAccount ? roleLabel : "—";
       document.getElementById("profile-school-num").textContent = schoolNum || "—";
       document.getElementById("profile-first-name").textContent = firstName || "—";
       document.getElementById("profile-last-name").textContent = lastName || "—";
@@ -761,7 +769,7 @@
       roleInput.value = isFemale ? "director_female" : "director_male";
       roleMaleBtn.classList.toggle("active", !isFemale);
       roleFemaleBtn.classList.toggle("active", isFemale);
-      syncRoleLabels(roleInput.value);
+      syncRoleLabels(roleInput.value, Boolean(window.__wadiaaDirSignedIn));
     }
 
     roleMaleBtn.addEventListener("click", () => setRole("director_male"));
@@ -1184,7 +1192,11 @@
     function normalizeEmailKey(email) { return String(email || "").trim().toLowerCase(); }
     function cleanSchoolNum(val) { return String(val || "").replace(/[^0-9]/g, "").trim(); }
     function cleanText(val) { return String(val || "").trim().replace(/\s+/g, " "); }
-    function normalizeRoleCode(role) { return role === "director_female" || role === "مديرة" ? "director_female" : "director_male"; }
+    function normalizeRoleCode(role) {
+      const val = String(role || "").trim().toLowerCase();
+      if (val === "director_female" || val === "female" || val === "مديرة") return "director_female";
+      return "director_male";
+    }
 
     function formatAuthError(err, fallbackPrefix) {
       const code = String(err?.code || "");
@@ -1367,7 +1379,8 @@
           role: nextRole,
           schoolNum: nextSchool,
           needsSync: false,
-          isVerified: true
+          isVerified: true,
+          isSignedIn: true
         };
         localStorage.setItem(uidLocalKey, JSON.stringify(updated));
         window.wadiaaDirSyncProfile(updated);
@@ -1438,7 +1451,7 @@
             firstName, lastName, role, appRole: "director", emailVerified: false, updatedAt: Date.now()
           }, { merge: true });
         } catch (_) {}
-        return window.wadiaaDirSyncProfile({ schoolNum, firstName, lastName, role, needsSync: true, isVerified: false });
+        return window.wadiaaDirSyncProfile({ schoolNum, firstName, lastName, role, needsSync: true, isVerified: false, isSignedIn: true });
       }
 
       try { await user.getIdToken(true); } catch (_) {}
@@ -1470,7 +1483,7 @@
         showAuthMsg("تعذر تحديث ملف المدير (ة): " + (err.code || err.message), true);
       }
 
-      const finalProfile = { schoolNum, firstName, lastName, role, needsSync, isVerified: true };
+      const finalProfile = { schoolNum, firstName, lastName, role, needsSync, isVerified: true, isSignedIn: true };
       localStorage.setItem(uidLocalKey, JSON.stringify(finalProfile));
       window.wadiaaDirSyncProfile(finalProfile);
 
@@ -1522,6 +1535,7 @@
         sessionBox.classList.remove("hidden-view");
         window.wadiaaDirSetAuthFormsVisible(false);
         setAccountStatusUI(true, false, "بانتظار التفعيل");
+        window.wadiaaDirSyncProfile({ schoolNum, firstName, lastName, role, needsSync: true, isVerified: false, isSignedIn: true });
 
         try { await sendEmailVerification(cred.user); } catch (_) {}
 
@@ -1670,6 +1684,12 @@
         userEmailSpan.textContent = user.email || user.uid;
         sessionBox.classList.remove("hidden-view");
         window.wadiaaDirSetAuthFormsVisible(false);
+        const cachedUidProfile = JSON.parse(localStorage.getItem("wadiaa_dir_profile_" + user.uid) || "null");
+        if (cachedUidProfile) {
+          window.wadiaaDirSyncProfile({ ...cachedUidProfile, isSignedIn: true });
+        } else {
+          syncRoleLabels("director_male", true);
+        }
         const syncPromise = (async () => {
           try {
             await user.reload();
@@ -1694,6 +1714,7 @@
         stopAutoVerificationWatcher();
         window.__wadiaaDirAuthSyncPromise = null;
         if (!manualLogoutInProgress) clearLocalSessionCache(prevUid);
+        window.wadiaaDirSyncProfile(null);
         sessionBox.classList.add("hidden-view");
         verifyAlertBox.style.display = "none";
         if (deletePasswordPanel) deletePasswordPanel.style.display = "none";
