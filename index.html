@@ -1084,30 +1084,43 @@
     async function claimOrUpdateDirectorSchoolLock(uid, email, role, nextSchoolNum, prevSchoolNum = "") {
       const cleanNext = cleanSchoolNum(nextSchoolNum);
       const cleanPrev = cleanSchoolNum(prevSchoolNum);
-      if (!cleanNext) return { ok: false, message: "أدخل رقم المدرسة أولاً." };
+      if (!cleanNext) return { ok: false, reason: "missing_school", message: "أدخل رقم المدرسة أولاً." };
 
-      return runTransaction(db, async (tx) => {
-        const nextRef = doc(db, DIRECTOR_LOCKS_COLLECTION, cleanNext);
-        const nextSnap = await tx.get(nextRef);
-        if (nextSnap.exists() && String((nextSnap.data() || {}).uid || "") !== uid) {
-          return { ok: false, message: "رقم المدرسة مسجل لحساب مدير آخر، لا يمكن تكراره." };
-        }
-        if (cleanPrev && cleanPrev !== cleanNext) {
-          const prevRef = doc(db, DIRECTOR_LOCKS_COLLECTION, cleanPrev);
-          const prevSnap = await tx.get(prevRef);
-          if (prevSnap.exists() && String((prevSnap.data() || {}).uid || "") === uid) {
-            tx.delete(prevRef);
+      try {
+        await runTransaction(db, async (tx) => {
+          const nextRef = doc(db, DIRECTOR_LOCKS_COLLECTION, cleanNext);
+          const nextSnap = await tx.get(nextRef);
+          if (nextSnap.exists() && String((nextSnap.data() || {}).uid || "") !== uid) {
+            const err = new Error("SCHOOL_LOCKED");
+            err.code = "school-already-locked";
+            throw err;
           }
-        }
-        tx.set(nextRef, {
-          uid,
-          email: normalizeEmailKey(email),
-          schoolNum: cleanNext,
-          role: normalizeRoleCode(role),
-          updatedAt: Date.now()
-        }, { merge: true });
+          if (cleanPrev && cleanPrev !== cleanNext) {
+            const prevRef = doc(db, DIRECTOR_LOCKS_COLLECTION, cleanPrev);
+            const prevSnap = await tx.get(prevRef);
+            if (prevSnap.exists() && String((prevSnap.data() || {}).uid || "") === uid) {
+              tx.delete(prevRef);
+            }
+          }
+          tx.set(nextRef, {
+            uid,
+            email: normalizeEmailKey(email),
+            schoolNum: cleanNext,
+            role: normalizeRoleCode(role),
+            updatedAt: Date.now()
+          }, { merge: true });
+        });
         return { ok: true };
-      });
+      } catch (err) {
+        if (err && err.code === "school-already-locked") {
+          return { ok: false, reason: "locked", message: "رقم المدرسة مسجل لحساب مدير آخر، لا يمكن تكراره." };
+        }
+        return {
+          ok: false,
+          reason: err?.code || "tx_error",
+          message: "تعذر حجز رقم المدرسة بسبب صلاحيات Firestore (" + (err?.code || err?.message || "unknown") + ")."
+        };
+      }
     }
 
     async function syncSchoolDirectorRecord(uid, profile = {}) {
@@ -1246,17 +1259,14 @@
 
       signupSubmitBtn.disabled = true;
       try {
-        const lockSnap = await getDoc(doc(db, DIRECTOR_LOCKS_COLLECTION, schoolNum));
-        if (lockSnap.exists()) {
-          return showAuthMsg("رقم المدرسة مسجل لحساب مدير آخر، لا يمكن تكراره.", true);
-        }
-
         clearLocalSessionCache();
         const cred = await createUserWithEmailAndPassword(auth, email, password);
 
         const lockRes = await claimOrUpdateDirectorSchoolLock(cred.user.uid, email, role, schoolNum, "");
         if (!lockRes.ok) {
-          try { await deleteUser(cred.user); } catch (_) {}
+          if (lockRes.reason === "locked") {
+            try { await deleteUser(cred.user); } catch (_) {}
+          }
           return showAuthMsg(lockRes.message, true);
         }
 
@@ -1268,8 +1278,11 @@
         await syncPromise;
         verifyAlertBox.style.display = "block";
         showAuthMsg("تم إنشاء الحساب وحجز رقم المدرسة وإرسال رابط التفعيل.", false);
-      } catch (err) { showAuthMsg("تعذر إنشاء الحساب: " + (err.code || err.message), true); }
-      finally { signupSubmitBtn.disabled = false; }
+      } catch (err) {
+        showAuthMsg("تعذر إنشاء الحساب: " + (err.code || err.message), true);
+      } finally {
+        signupSubmitBtn.disabled = false;
+      }
     });
 
     loginForm.addEventListener("submit", async (e) => {
