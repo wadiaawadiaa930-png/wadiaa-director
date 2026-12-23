@@ -114,7 +114,6 @@
       text-align: center; cursor: pointer;
     }
     .gallery-title { margin: 12px 0 4px; font-size: 15px; font-weight: 800; color: var(--navy); }
-    .gallery-hint { margin: 0; font-size: 13px; font-weight: 600; color: var(--teal); }
     #gallery-file-input, #gallery-camera-input { display: none; }
     .gallery-actions-row { margin-top: 10px; }
     .gallery-action-btn { width: 100%; padding: 11px 12px; border-radius: 11px; border: 1px solid var(--teal); background: var(--teal); color: #ffffff; font-family: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer; }
@@ -236,7 +235,6 @@
             <path d="M21 15l-5-5L5 20" />
           </svg>
           <p class="gallery-title">اختر صورة من المعرض</p>
-          <p class="gallery-hint">PNG, JPG, WEBP</p>
         </label>
         <input id="gallery-file-input" type="file" accept="image/*" />
         <input id="gallery-camera-input" type="file" accept="image/*" capture="environment" />
@@ -413,7 +411,7 @@
     </header>
     <div class="drive-corner-guard" aria-hidden="true"></div>
     <div class="file-stage">
-      <div id="file-status-msg" class="file-status-msg"><p style="margin:0;font-weight:800;">جاري تحميل الملف...</p></div>
+      <div id="file-status-msg" class="file-status-msg"></div>
       <iframe
         id="file-frame"
         src="about:blank"
@@ -644,14 +642,14 @@
       if (trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.SIGNED_PREFIX)) {
         const tokenBody = trimmed.slice(WADIAA_DIRECTOR_PROTOCOL.SIGNED_PREFIX.length).trim();
         const dotIdx = tokenBody.indexOf(".");
-        if (dotIdx <= 0) { showScanFeedback(`${prefixTag}صيغة التوقيع الرقمي غير صالحة.`, true); return null; }
+        if (dotIdx <= 0) { showScanFeedback(`${prefixTag}تم رفض الرمز`, true); return null; }
         const payloadPart = tokenBody.slice(0, dotIdx);
         const sigPart = tokenBody.slice(dotIdx + 1);
         let isValidSig = false;
         try { isValidSig = await verifyServerSignature(payloadPart, sigPart); } catch (_) { isValidSig = false; }
-        if (!isValidSig) { showScanFeedback(`${prefixTag}تم رفض الرمز: التوقيع الرقمي غير صحيح.`, true); return null; }
+        if (!isValidSig) { showScanFeedback(`${prefixTag}تم رفض الرمز`, true); return null; }
         try { parsed = JSON.parse(new TextDecoder("utf-8").decode(base64UrlToBytes(payloadPart))); }
-        catch (_) { showScanFeedback(`${prefixTag}تعذر قراءة بيانات الرمز الموقّع.`, true); return null; }
+        catch (_) { showScanFeedback(`${prefixTag}تم رفض الرمز`, true); return null; }
       } else if (trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.UNIFIED_PREFIX) || trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.ENC_PREFIX)) {
         const payload = trimmed
           .replace(WADIAA_DIRECTOR_PROTOCOL.UNIFIED_PREFIX, "")
@@ -659,24 +657,24 @@
           .trim();
         parsed = decryptGeneratorXor(payload, activeSchoolNum) || decryptGeneratorXor(payload, WADIAA_DIRECTOR_PROTOCOL.GENERATOR_SECRET);
       } else {
-        showScanFeedback(`${prefixTag}الرمز غير معتمد من المولّد.`, true);
+        showScanFeedback(`${prefixTag}تم رفض الرمز`, true);
         return null;
       }
 
       if (!parsed || !(parsed.url || parsed.link)) {
-        showScanFeedback(`${prefixTag}بيانات الرمز ناقصة.`, true);
+        showScanFeedback(`${prefixTag}تم رفض الرمز`, true);
         return null;
       }
 
       const sourceEmail = String(parsed.sourceEmail || parsed.authorizedEmail || parsed.email || "").trim().toLowerCase();
       if (!sourceEmail || sourceEmail !== authorizedEmail) {
-        showScanFeedback(`${prefixTag}تم رفض الملف: البريد المضمن غير معتمد.`, true);
+        showScanFeedback(`${prefixTag}تم رفض الرمز`, true);
         return null;
       }
 
       const payloadSchool = String(parsed.schoolNum || parsed.school || parsed.schoolNumber || "").replace(/[^0-9]/g, "").trim();
       if (!payloadSchool || payloadSchool !== activeSchoolNum) {
-        showScanFeedback(`${prefixTag}تم رفض الملف: رقم المدرسة غير مطابق.`, true);
+        showScanFeedback(`${prefixTag}تم رفض الرمز`, true);
         return null;
       }
 
@@ -784,7 +782,7 @@
       try {
         const ok = await window.wadiaaDirVerifyAccountPassword?.(pwd);
         if (!ok) {
-          if (msgEl) { msgEl.textContent = "كلمة سر الحساب غير صحيحة."; msgEl.className = "error"; }
+          if (msgEl) { msgEl.textContent = "كلمة المرور غير صحيحة."; msgEl.className = "error"; }
           return;
         }
         securityUnlockGranted = true;
@@ -884,7 +882,7 @@
       renderMiniQr(rawQrValue);
       scannerScreen.style.display = "none";
       filePage.classList.add("active");
-      fileStatusMsg.classList.add("visible");
+      fileStatusMsg.classList.remove("visible");
       if (fileTopbarSub) {
         const parts = ["جلسة مؤقتة"];
         if (decrypted.ref) parts.push(decrypted.ref);
@@ -903,9 +901,9 @@
 
     function promptAuthRequired() {
       stopCameraTracks();
-      if (window.__wadiaaDirRoleBlocked) showScanFeedback("هذا الحساب مخصّص للمعلّمين.", true);
-      else if (window.__wadiaaDirSignedIn && !window.__wadiaaDirEmailVerified) showScanFeedback("يرجى تأكيد بريدك الإلكتروني أولاً.", true);
-      else if (window.__wadiaaDirSignedIn && !window.__wadiaaDirProfileReady) showScanFeedback("جاري مزامنة بيانات الحساب، انتظر لحظة...", false);
+      if (window.__wadiaaDirRoleBlocked) showScanFeedback("هذا التطبيق مخصص للمعلمين", true);
+      else if (window.__wadiaaDirSignedIn && !window.__wadiaaDirEmailVerified) showScanFeedback("يجب تأكيد البريد الإلكتروني أولاً.", true);
+      else if (window.__wadiaaDirSignedIn && !window.__wadiaaDirProfileReady) showScanFeedback("جاري مزامنة بيانات الحساب", false);
       else showScanFeedback("يرجى تسجيل الدخول أولاً.", true);
       window.wadiaaDirSetAuthModalOpen(true);
     }
@@ -1113,16 +1111,16 @@
     function formatAuthError(err, fallbackPrefix) {
       const code = String(err?.code || "");
       if (code === "auth/email-already-in-use") {
-        return "هذا البريد مسجّل مسبقاً في مشروع Firebase. جرّب «تسجيل الدخول» أو «نسيت كلمة المرور».";
+        return "هذا البريد مسجّل مسبقاً. جرّب «تسجيل الدخول» أو «نسيت كلمة المرور».";
       }
       if (code === "auth/user-not-found") {
-        return "هذا البريد غير موجود في Firebase Auth لهذا المشروع.";
+        return "بريدك خاطئ";
       }
       if (code === "auth/invalid-credential" || code === "auth/wrong-password") {
-        return "البريد الإلكتروني أو كلمة المرور غير صحيحة.";
+        return "كلمة المرور غير صحيحة.";
       }
       if (code === "auth/invalid-email") {
-        return "صيغة البريد الإلكتروني غير صحيحة.";
+        return "بريدك خاطئ";
       }
       return `${fallbackPrefix}: ${code || err?.message || "unknown"}`;
     }
@@ -1159,7 +1157,7 @@
       setAccountStatusUI(false, false, "الحساب");
       sessionBox.classList.add("hidden-view");
       window.wadiaaDirSetAuthFormsVisible(true);
-      showAuthMsg(message, true);
+      showAuthMsg(message || "هذا التطبيق مخصص للمعلمين", true);
     }
 
     function setAccountStatusUI(isSignedIn, isVerified, labelText) {
@@ -1190,7 +1188,6 @@
         return { ok: true, deferred: false };
       } catch (err) {
         if (err && err.code === "permission-denied") {
-          // قواعد Firestore تمنع القراءة قبل تسجيل الدخول؛ نؤجل التحقق الصارم إلى المعاملة بعد التفعيل
           return { ok: true, deferred: true };
         }
         return { ok: false, message: "تعذر التحقق من توفر رقم المدرسة: " + (err?.code || err?.message || "unknown") };
@@ -1230,7 +1227,7 @@
         return { ok: true };
       } catch (err) {
         if (err && err.code === "permission-denied") {
-          return { ok: false, reason: "permission-denied", message: "تعذر حجز رقم المدرسة بسبب قواعد Firestore (permission-denied)." };
+          return { ok: false, reason: "permission-denied", message: "تعذر حجز رقم المدرسة بسبب الصلاحيات." };
         }
         if (err && err.code === "school-already-locked") {
           return { ok: false, reason: "locked", message: MSG_SCHOOL_TAKEN };
@@ -1265,7 +1262,7 @@
     };
 
     window.wadiaaDirUpdateProfileMeta = async ({ firstName, lastName, role, schoolNum }) => {
-      if (!currentAuthUser) return { ok: false, message: "يجب تسجيل الدخول أولاً." };
+      if (!currentAuthUser) return { ok: false, message: "يرجى تسجيل الدخول أولاً." };
       const uid = currentAuthUser.uid;
       const uidLocalKey = "wadiaa_dir_profile_" + uid;
       const cached = JSON.parse(localStorage.getItem(uidLocalKey) || "{}");
@@ -1277,7 +1274,7 @@
 
       if (!nextSchool) return { ok: false, message: "رقم المدرسة مطلوب." };
       if (!currentAuthUser.emailVerified) {
-        return { ok: false, message: "يجب تأكيد البريد الإلكتروني أولاً قبل حجز أو تعديل رقم المدرسة." };
+        return { ok: false, message: "يجب تأكيد البريد الإلكتروني أولاً." };
       }
 
       try {
@@ -1324,7 +1321,7 @@
       let needsSync = false;
 
       if (await isAccountRegisteredAsTeacher(user.uid)) {
-        return blockAndSignOutRoleConflict("هذا الحساب مسجّل كمعلم ولا يمكن استخدامه في تطبيق المدير.");
+        return blockAndSignOutRoleConflict("هذا التطبيق مخصص للمعلمين");
       }
 
       try {
@@ -1332,7 +1329,7 @@
         if (snap.exists()) {
           const d = snap.data() || {};
           if (d.appRole === "teacher" || ["male", "female", "teacher"].includes(String(d.role || "").toLowerCase())) {
-            return blockAndSignOutRoleConflict("هذا الحساب مخصّص للمعلّمين.");
+            return blockAndSignOutRoleConflict("هذا التطبيق مخصص للمعلمين");
           }
           cloudSchool = cleanSchoolNum(d.schoolNum);
           firstName = firstName || cleanText(d.firstName);
@@ -1344,7 +1341,7 @@
       } catch (err) {
         needsSync = true;
         if (err && err.code === "permission-denied") {
-          return blockAndSignOutRoleConflict("تم رفض الوصول: الحساب غير مصرح له في تطبيق المدير.");
+          return blockAndSignOutRoleConflict("هذا التطبيق مخصص للمعلمين");
         }
         showAuthMsg("تعذر قراءة ملف المدير: " + (err.code || err.message), true);
       }
@@ -1391,7 +1388,7 @@
         }, { merge: true });
       } catch (err) {
         needsSync = true;
-        showAuthMsg("تعذر تحديث ملف المدير في Firestore: " + (err.code || err.message), true);
+        showAuthMsg("تعذر تحديث ملف المدير: " + (err.code || err.message), true);
       }
 
       const finalProfile = { schoolNum, firstName, lastName, role, needsSync, isVerified: true };
@@ -1411,7 +1408,7 @@
       try {
         await currentAuthUser.reload();
         if (!currentAuthUser.emailVerified) {
-          return showAuthMsg("أكّد بريدك الإلكتروني أولاً قبل حجز رقم المدرسة.", true);
+          return showAuthMsg("يجب تأكيد البريد الإلكتروني أولاً.", true);
         }
         await currentAuthUser.getIdToken(true);
         const syncPromise = syncUserProfileAfterVerification(currentAuthUser, null);
@@ -1520,7 +1517,7 @@
       confirmDeleteBtn.disabled = true;
       try {
         const verifiedPwd = await window.wadiaaDirVerifyAccountPassword(pwd);
-        if (!verifiedPwd) return showAuthMsg("كلمة سر الحساب غير صحيحة.", true);
+        if (!verifiedPwd) return showAuthMsg("كلمة المرور غير صحيحة.", true);
 
         const uid = currentAuthUser.uid;
         const emailKey = normalizeEmailKey(currentAuthUser.email);
@@ -1558,7 +1555,7 @@
 
         showAuthMsg(
           firestoreCleanupWarning
-            ? `تم حذف الحساب نهائياً، لكن تعذر تنظيف بعض سجلات Firestore (${firestoreCleanupWarning}).`
+            ? `تم حذف الحساب نهائياً، لكن تعذر تنظيف بعض السجلات (${firestoreCleanupWarning}).`
             : "تم حذف الحساب نهائياً وتحرير رقم المدرسة للإدخال اليدوي.",
           Boolean(firestoreCleanupWarning)
         );
@@ -1583,7 +1580,7 @@
         if (window.__wadiaaDirRoleBlocked) return;
         window.wadiaaDirShowVerifiedOnce(currentAuthUser.uid);
         if (getActiveSchoolNum()) window.wadiaaDirSetAuthModalOpen(false);
-      } else showAuthMsg("لم يتم تأكيد البريد بعد.", true);
+      } else showAuthMsg("يجب تأكيد البريد الإلكتروني أولاً.", true);
     });
 
     onAuthStateChanged(auth, async (user) => {
