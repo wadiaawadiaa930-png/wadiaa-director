@@ -382,13 +382,15 @@
     const WADIAA_EMAILJS_CONFIG = Object.freeze({
       ENABLED: true,
       PUBLIC_KEY: "BGpzO6JDh61fk6o1Y",
-      SERVICE_ID: "YOUR_EMAILJS_SERVICE_ID",
-      TEMPLATE_ID: "YOUR_EMAILJS_TEMPLATE_ID"
+      SERVICE_ID: "service_4q9eseo",
+      TEMPLATE_ID: "template_c9p5uke"
     });
 
     const isEmailJsConfigured =
       WADIAA_EMAILJS_CONFIG.ENABLED &&
       Boolean(WADIAA_EMAILJS_CONFIG.PUBLIC_KEY) &&
+      Boolean(WADIAA_EMAILJS_CONFIG.SERVICE_ID) &&
+      Boolean(WADIAA_EMAILJS_CONFIG.TEMPLATE_ID) &&
       !WADIAA_EMAILJS_CONFIG.SERVICE_ID.startsWith("YOUR_") &&
       !WADIAA_EMAILJS_CONFIG.TEMPLATE_ID.startsWith("YOUR_");
 
