@@ -55,7 +55,7 @@
 
     .scanner-screen { min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 18px; }
     .scanner-card {
-      width: 100%; max-width: 440px; background-color: var(--card);
+      width: 100%; max-width: 500px; background-color: var(--card);
       border: 1px solid var(--border); border-radius: var(--radius-lg);
       padding: 22px 20px 20px; box-shadow: 0 18px 42px rgba(11, 45, 77, 0.10);
     }
@@ -99,24 +99,24 @@
     .camera-viewport.live { border-color: var(--teal); cursor: default; }
     .camera-viewport.scanned-ok {
       border-color: var(--green) !important;
-      box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.35), inset 0 0 28px rgba(22, 163, 74, 0.35);
+      box-shadow: 0 0 0 5px rgba(22, 163, 74, 0.42), inset 0 0 34px rgba(22, 163, 74, 0.4);
     }
 
     #video-preview { width: 100%; height: 100%; object-fit: cover; display: none; }
     #video-preview.visible { display: block; }
 
     .scan-frame-guide {
-      position: absolute; inset: 16%; border-radius: 18px;
-      border: 2px solid rgba(227, 158, 43, 0.75);
-      box-shadow: 0 0 0 999px rgba(7, 31, 54, 0.25);
+      position: absolute; inset: 6%; border-radius: 18px;
+      border: 2.5px solid rgba(227, 158, 43, 0.82);
+      box-shadow: 0 0 0 999px rgba(7, 31, 54, 0.22);
       pointer-events: none; z-index: 1;
       transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
     }
     .camera-viewport.scanned-ok .scan-frame-guide {
       border-color: #22c55e;
-      border-width: 4px;
-      background-color: rgba(34, 197, 94, 0.22);
-      box-shadow: 0 0 0 999px rgba(22, 163, 74, 0.18), 0 0 24px rgba(34, 197, 94, 0.85);
+      border-width: 5px;
+      background-color: rgba(34, 197, 94, 0.26);
+      box-shadow: 0 0 0 999px rgba(22, 163, 74, 0.22), 0 0 28px rgba(34, 197, 94, 0.95);
     }
 
     .camera-prompt { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; text-align: center; background-color: rgba(11, 45, 77, 0.92); color: #ffffff; }
@@ -402,6 +402,9 @@
       SIGNED_PREFIX: "WADIAA_SIGNED:",
       UNIFIED_PREFIX: "WADIAA_UNIFIED:",
       ENC_PREFIX: "WADIAA_ENC:",
+      AES_PREFIX: "WADIAA_AES_V1:",
+      AES_PASSPHRASE: "WADIAA_ULTRA_SECURE_2026_KEY",
+      AES_SALT: "WADIAA_SALT_V1",
       DEFAULT_SOURCE_EMAIL: "wadiaawadiaa930@gmail.com",
       SOURCE_EMAIL_KEY: "wadiaa_dir_authorized_source_email_v1",
       SERVER_PUBLIC_KEY_JWK: null,
@@ -426,7 +429,8 @@
     let securityUnlockGranted = false;
     let verifiedToastTimer = null;
     let greenFlashTimer = null;
-    let recentScanCooldownMap = new Map();
+    let recentScanMap = new Map();
+    let isDispatchingAttendance = false;
     window.__wadiaaDirProfileReady = false;
 
     function normalizeSchoolDigits(val) {
@@ -462,7 +466,7 @@
       if (greenFlashTimer) clearTimeout(greenFlashTimer);
       greenFlashTimer = setTimeout(() => {
         cameraViewport.classList.remove("scanned-ok");
-      }, 1400);
+      }, 1500);
     }
 
     function bindDigitsOnlyInput(el) {
@@ -546,6 +550,49 @@
       return trimmed;
     }
 
+    async function deriveAesKey(schoolNum, authorizedEmail) {
+      const enc = new TextEncoder();
+      const material = `${WADIAA_DIRECTOR_PROTOCOL.AES_PASSPHRASE}|${normalizeSchoolDigits(schoolNum)}|${String(authorizedEmail || "").trim().toLowerCase()}`;
+      const baseKey = await crypto.subtle.importKey("raw", enc.encode(material), "PBKDF2", false, ["deriveKey"]);
+      return crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt: enc.encode(WADIAA_DIRECTOR_PROTOCOL.AES_SALT), iterations: 120000, hash: "SHA-256" },
+        baseKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["decrypt"]
+      );
+    }
+
+    async function decryptAesV1(token, activeSchoolNum, authorizedEmail) {
+      if (!window.crypto?.subtle) return null;
+      const body = token.slice(WADIAA_DIRECTOR_PROTOCOL.AES_PREFIX.length).trim();
+      const dotIdx = body.indexOf(".");
+      if (dotIdx <= 0) return null;
+      const ivPart = body.slice(0, dotIdx);
+      const iv = base64UrlToBytes(ivPart);
+      const cipherBytes = base64UrlToBytes(body.slice(dotIdx + 1));
+
+      const schools = Array.from(new Set([normalizeSchoolDigits(activeSchoolNum), ""]));
+      const emails = Array.from(new Set([String(authorizedEmail || "").trim().toLowerCase(), WADIAA_DIRECTOR_PROTOCOL.DEFAULT_SOURCE_EMAIL]));
+
+      for (const s of schools) {
+        for (const em of emails) {
+          const key = await deriveAesKey(s, em);
+          for (const useAad of [true, false]) {
+            try {
+              const params = useAad
+                ? { name: "AES-GCM", iv, additionalData: new TextEncoder().encode(ivPart) }
+                : { name: "AES-GCM", iv };
+              const plainBuf = await crypto.subtle.decrypt(params, key, cipherBytes);
+              const parsed = JSON.parse(new TextDecoder("utf-8").decode(plainBuf));
+              if (parsed && typeof parsed === "object") return parsed;
+            } catch (_) {}
+          }
+        }
+      }
+      return null;
+    }
+
     async function verifyServerSignature(payloadPart, sigPart) {
       const encoder = new TextEncoder();
       const payloadBytes = encoder.encode(payloadPart);
@@ -577,14 +624,10 @@
       }
     }
 
-    function parsePlainQrJsonIfAny(trimmed, activeSchoolNum) {
+    function parsePlainQrJsonIfAny(trimmed) {
       try {
         const obj = JSON.parse(trimmed);
-        if (obj && typeof obj === "object") {
-          const sNum = normalizeSchoolDigits(obj.schoolNum || obj.school || obj.schoolNumber || "");
-          if (sNum && sNum !== activeSchoolNum) return null;
-          return obj;
-        }
+        if (obj && typeof obj === "object") return obj;
       } catch (_) {}
       if (/^https?:\/\//i.test(trimmed)) {
         try {
@@ -595,9 +638,9 @@
           const parentEmail = String(u.searchParams.get("parentEmail") || u.searchParams.get("parent_email") || "").trim().toLowerCase();
           if (sNum || pin || student || parentEmail) {
             return {
-              schoolNum: sNum || activeSchoolNum,
+              schoolNum: sNum,
               pin,
-              studentId: `${sNum || activeSchoolNum}_${pin || "0"}_${student || "0"}`,
+              studentId: `${sNum}_${pin || "0"}_${student || "0"}`,
               studentName: student ? `تلميذ رقم ${student}` : "الطفل",
               parentEmail
             };
@@ -621,7 +664,14 @@
 
       let parsed = null;
       let strictSigned = false;
-      if (trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.SIGNED_PREFIX)) {
+
+      if (trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.AES_PREFIX)) {
+        parsed = await decryptAesV1(trimmed, activeSchoolNum, authorizedEmail);
+        if (!parsed) {
+          showScanFeedback(`${prefixTag}تعذر فك تشفير الرمز أو المفتاح غير مطابق.`, true);
+          return null;
+        }
+      } else if (trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.SIGNED_PREFIX)) {
         strictSigned = true;
         const tokenBody = trimmed.slice(WADIAA_DIRECTOR_PROTOCOL.SIGNED_PREFIX.length).trim();
         const dotIdx = tokenBody.indexOf(".");
@@ -641,7 +691,7 @@
         parsed = decryptGeneratorXor(payload, activeSchoolNum);
         if (!parsed) parsed = decryptGeneratorXor(payload, WADIAA_DIRECTOR_PROTOCOL.GENERATOR_SECRET);
       } else {
-        parsed = parsePlainQrJsonIfAny(trimmed, activeSchoolNum);
+        parsed = parsePlainQrJsonIfAny(trimmed);
       }
 
       if (!parsed || typeof parsed !== "object") {
@@ -655,15 +705,19 @@
         return null;
       }
 
-      const payloadSchool = normalizeSchoolDigits(parsed.schoolNum || parsed.school || parsed.schoolNumber || activeSchoolNum);
+      const payloadSchool = normalizeSchoolDigits(parsed.schoolNum || parsed.school || parsed.schoolNumber || "");
       if (!payloadSchool || payloadSchool !== activeSchoolNum) {
-        showScanFeedback(`${prefixTag}رقم المدرسة في الرمز (${payloadSchool || "—"}) لا يطابق رقم المنبه (${activeSchoolNum})`, true);
+        showScanFeedback(`${prefixTag}رقم المدرسة في الرمز (${payloadSchool || "—"}) لا يطابق رقم التطبيق (${activeSchoolNum})`, true);
         return null;
       }
 
+      const firstName = String(parsed.firstName || parsed.first_name || "").trim();
+      const lastName = String(parsed.lastName || parsed.last_name || "").trim();
+      const fullName = [firstName, lastName].filter(Boolean).join(" ").trim();
+      const studentName = String(parsed.studentName || parsed.student_name || fullName || parsed.ref || "الطفل").trim();
+      const studentNum = String(parsed.studentNum || parsed.student_num || "").trim();
       const parentEmail = String(parsed.parentEmail || parsed.parent_email || parsed.email || "").trim().toLowerCase();
-      const studentId = String(parsed.studentId || parsed.student_id || parsed.ref || parsed.studentName || parsed.student_name || trimmed).trim();
-      const studentName = String(parsed.studentName || parsed.student_name || parsed.ref || "الطفل").trim();
+      const studentId = String(parsed.studentId || parsed.student_id || `${payloadSchool}_${studentNum || studentName}`).trim();
 
       return {
         schoolNum: activeSchoolNum,
@@ -697,7 +751,7 @@
     function toggleChildAttendance(schoolNum, studentId) {
       const stateMap = loadAttendanceStateMap();
       const key = `${schoolNum}__${studentId}`;
-      const prev = stateMap[key] || { lastAction: "exit" };
+      const prev = stateMap[key] || { lastAction: "exit", count: 0 };
       const nextAction = prev.lastAction === "entry" ? "exit" : "entry";
       const now = new Date();
       const time = format24HourTime(now);
@@ -710,13 +764,14 @@
         lastAction: nextAction,
         lastTime: time,
         lastDate: fullDate,
+        count: (Number(prev.count) || 0) + 1,
         updatedAt: Date.now()
       };
       saveAttendanceStateMap(stateMap);
 
       return {
         action: nextAction,
-        statusLabel: nextAction === "entry" ? "دخول" : "خروج",
+        statusLabel: nextAction === "entry" ? "تسجيل الدخول" : "تسجيل الخروج",
         time,
         day,
         month,
@@ -868,7 +923,7 @@
       ? new window.BarcodeDetector({ formats: ["qr_code"] })
       : null;
 
-    let activeStream = null, isScanning = false, isStarting = false, scanTimerId = null, isVerifyingScan = false;
+    let activeStream = null, isScanning = false, isStarting = false, scanTimerId = null;
 
     function setCameraPrompt(text) { cameraPromptText.textContent = text; cameraPrompt.classList.remove("hidden"); }
     function stopCameraTracks() {
@@ -926,21 +981,22 @@
     }
 
     async function handleScannedDataAsync(rawQrValue, sourceLabel = "") {
-      if (isVerifyingScan) return false;
-      isVerifyingScan = true;
+      if (isDispatchingAttendance) return false;
+      isDispatchingAttendance = true;
       try {
         if (!(await ensureAuthReadyForAction())) return false;
 
+        const normalizedQr = extractEncryptedToken(rawQrValue);
         const nowMs = Date.now();
-        const prevScanMs = recentScanCooldownMap.get(rawQrValue) || 0;
-        if (nowMs - prevScanMs < 3500) {
+        const prevScanMs = recentScanMap.get(normalizedQr) || 0;
+        if (nowMs - prevScanMs < 1500) {
           return false;
         }
 
-        const decrypted = await decryptPayloadAsync(rawQrValue, sourceLabel);
+        const decrypted = await decryptPayloadAsync(normalizedQr, sourceLabel);
         if (!decrypted) return false;
 
-        recentScanCooldownMap.set(rawQrValue, nowMs);
+        recentScanMap.set(normalizedQr, nowMs);
         flashScannerGreen();
 
         const attendance = toggleChildAttendance(decrypted.schoolNum, decrypted.studentId);
@@ -958,14 +1014,10 @@
             ? " (أدخل SERVICE_ID و TEMPLATE_ID لتفعيل الإرسال)"
             : (mailRes.sent ? ` — أُرسل إلى ${decrypted.parentEmail}` : ` — فشل الإرسال (${mailRes.reason})`));
 
-        if (attendance.action === "entry") {
-          showScanFeedback(`${tag}تم تسجيل دخول ${decrypted.studentName} — الوقت: ${attendance.time} | التاريخ: ${attendance.fullDate}${mailNote}`, false);
-        } else {
-          showScanFeedback(`${tag}تم تسجيل خروج ${decrypted.studentName} — الوقت: ${attendance.time} | التاريخ: ${attendance.fullDate}${mailNote}`, false);
-        }
+        showScanFeedback(`${tag}${attendance.statusLabel}: ${decrypted.studentName} — الوقت: ${attendance.time} | التاريخ: ${attendance.fullDate}${mailNote}`, false);
         return true;
       } finally {
-        isVerifyingScan = false;
+        isDispatchingAttendance = false;
       }
     }
 
@@ -986,7 +1038,7 @@
         const scanStep = async () => {
           if (!isScanning) return;
           if (videoPreview.readyState === videoPreview.HAVE_ENOUGH_DATA && videoPreview.videoWidth > 0) {
-            const maxDim = 720;
+            const maxDim = 800;
             const scale = Math.min(1, maxDim / Math.max(videoPreview.videoWidth, videoPreview.videoHeight));
             offscreenCanvas.width = Math.max(1, Math.floor(videoPreview.videoWidth * scale));
             offscreenCanvas.height = Math.max(1, Math.floor(videoPreview.videoHeight * scale));
@@ -997,9 +1049,9 @@
               await handleScannedDataAsync(qrData, "الكاميرا");
             }
           }
-          scanTimerId = setTimeout(scanStep, 260);
+          scanTimerId = setTimeout(scanStep, 180);
         };
-        scanTimerId = setTimeout(scanStep, 260);
+        scanTimerId = setTimeout(scanStep, 180);
       } catch (_) {
         stopCameraTracks();
         setCameraPrompt(DEFAULT_CAMERA_LABEL);
