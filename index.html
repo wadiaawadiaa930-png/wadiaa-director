@@ -743,13 +743,13 @@
         status: payload.statusLabel,
         action: payload.action,
         time: payload.time,
-        date: payload.action === "exit" ? payload.fullDate : "",
-        day: payload.action === "exit" ? payload.day : "",
-        month: payload.action === "exit" ? payload.month : "",
-        year: payload.action === "exit" ? payload.year : "",
+        date: payload.fullDate,
+        day: payload.day,
+        month: payload.month,
+        year: payload.year,
         message: payload.action === "entry"
-          ? `تم تسجيل دخول ${payload.studentName} إلى المدرسة الساعة ${payload.time}.`
-          : `تم تسجيل خروج ${payload.studentName} من المدرسة الساعة ${payload.time} بتاريخ ${payload.fullDate} (اليوم ${payload.day} / الشهر ${payload.month} / السنة ${payload.year}).`
+          ? `تم تسجيل دخول ${payload.studentName} إلى المدرسة الساعة ${payload.time} بتاريخ ${payload.fullDate}.`
+          : `تم تسجيل خروج ${payload.studentName} من المدرسة الساعة ${payload.time} بتاريخ ${payload.fullDate}.`
       };
       try {
         await window.emailjs.send(
@@ -959,7 +959,7 @@
             : (mailRes.sent ? ` — أُرسل إلى ${decrypted.parentEmail}` : ` — فشل الإرسال (${mailRes.reason})`));
 
         if (attendance.action === "entry") {
-          showScanFeedback(`${tag}تم تسجيل دخول ${decrypted.studentName} — الوقت: ${attendance.time}${mailNote}`, false);
+          showScanFeedback(`${tag}تم تسجيل دخول ${decrypted.studentName} — الوقت: ${attendance.time} | التاريخ: ${attendance.fullDate}${mailNote}`, false);
         } else {
           showScanFeedback(`${tag}تم تسجيل خروج ${decrypted.studentName} — الوقت: ${attendance.time} | التاريخ: ${attendance.fullDate}${mailNote}`, false);
         }
