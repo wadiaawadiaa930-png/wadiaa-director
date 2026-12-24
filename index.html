@@ -157,10 +157,11 @@
 
     .auth-session-box { padding: 14px; border-radius: 14px; background: #e8f5f2; border: 1.5px solid var(--teal); margin-bottom: 12px; font-size: 13px; font-weight: 700; color: var(--navy); }
     .profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
-    .profile-item { background: #ffffff; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+    .profile-item { background: #ffffff; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .profile-item.full-width { grid-column: 1 / -1; }
     .profile-label { font-size: 11px; font-weight: 700; color: var(--muted); }
-    .profile-value { font-size: 13.5px; font-weight: 800; color: var(--navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .profile-value { font-size: 13.5px; font-weight: 800; color: var(--navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+    #profile-school-num { white-space: normal; word-break: break-all; }
 
     .gear-lock-panel, .gear-settings-panel {
       display: none; margin-top: 10px; padding: 12px;
@@ -301,7 +302,7 @@
 
           <div style="margin-bottom:10px;padding-top:8px;border-top:1px solid var(--border);">
             <label for="edit-school-num-input" style="font-size:11.5px;font-weight:800;display:block;margin-bottom:4px;">رقم المنبه / المدرسة (لا يُقبل إذا كان محجوزاً لآخر)</label>
-            <input id="edit-school-num-input" type="text" inputmode="numeric" pattern="[0-9]*" dir="ltr" style="width:100%;padding:7px 9px;border-radius:8px;border:1px solid var(--border);font-family:'Inter',monospace;font-weight:700;" />
+            <input id="edit-school-num-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="16" dir="ltr" style="width:100%;padding:7px 9px;border-radius:8px;border:1px solid var(--border);font-family:'Inter',monospace;font-weight:700;" />
           </div>
 
           <button id="btn-save-settings-meta" type="button" class="auth-submit-btn" style="margin-bottom:6px;padding:9px;font-size:13px;">حفظ بيانات الحساب</button>
@@ -350,7 +351,7 @@
 
           <div class="auth-field">
             <label for="signup-school-num">رقم المنبه / المدرسة</label>
-            <input id="signup-school-num" type="text" inputmode="numeric" pattern="[0-9]*" dir="ltr" placeholder="123456" required />
+            <input id="signup-school-num" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="16" dir="ltr" placeholder="123456" required />
           </div>
           <div class="auth-field"><label for="signup-email">البريد الإلكتروني</label><input id="signup-email" type="email" required /></div>
           <div class="auth-field">
@@ -501,7 +502,7 @@
     function bindDigitsOnlyInput(el) {
       if (!el) return;
       el.addEventListener("input", () => {
-        const cleaned = String(el.value || "").replace(/[^0-9]/g, "");
+        const cleaned = String(el.value || "").replace(/[^0-9]/g, "").slice(0, 16);
         if (el.value !== cleaned) el.value = cleaned;
       });
     }
@@ -526,10 +527,10 @@
       if (gearUnlockPasswordInput) gearUnlockPasswordInput.value = "";
     }
 
-    function syncRoleLabels(isSignedIn = false) {
+    function syncRoleLabels() {
       const modalTitleEl = document.getElementById("auth-modal-title");
       if (modalTitleEl) {
-        modalTitleEl.textContent = isSignedIn ? "منبه الحضور والأمان — وديعة" : "منبه الحضور والأمان — وديعة";
+        modalTitleEl.textContent = "منبه الحضور والأمان — وديعة";
       }
       document.title = "وديعة | WADIAA — منبه الحضور والأمان";
     }
@@ -537,7 +538,7 @@
     window.wadiaaDirSyncProfile = function (profile) {
       const schoolNum = String((profile && profile.schoolNum) || getActiveSchoolNum() || "").replace(/[^0-9]/g, "");
       const hasAccount = Boolean(profile && (profile.isSignedIn || schoolNum));
-      syncRoleLabels(hasAccount);
+      syncRoleLabels();
 
       if (schoolNum && profile && profile.isVerified !== false) {
         localStorage.setItem(WADIAA_DIRECTOR_PROTOCOL.FIXED_SCHOOL_KEY, schoolNum);
@@ -1183,7 +1184,7 @@
     }
 
     function normalizeEmailKey(email) { return String(email || "").trim().toLowerCase(); }
-    function cleanSchoolNum(val) { return String(val || "").replace(/[^0-9]/g, "").trim(); }
+    function cleanSchoolNum(val) { return String(val || "").replace(/[^0-9]/g, "").trim().slice(0, 16); }
 
     function formatAuthError(err, fallbackPrefix) {
       const code = String(err?.code || "");
@@ -1607,7 +1608,17 @@
 
     retryDirSyncBtn?.addEventListener("click", async () => {
       if (!currentAuthUser) return;
-      await syncUserProfileAfterVerification(currentAuthUser, null);
+      retryDirSyncBtn.disabled = true;
+      try {
+        await syncUserProfileAfterVerification(currentAuthUser, null);
+        if (window.__wadiaaDirProfileReady) {
+          showAuthMsg("تمت مزامنة وحجز رقم المنبه بنجاح.", false);
+        } else {
+          showAuthMsg("تعذر الحجز، تحقق من قواعد Firestore أو من أن الرقم غير محجوز لآخر.", true);
+        }
+      } finally {
+        retryDirSyncBtn.disabled = false;
+      }
     });
 
     deleteBtn?.addEventListener("click", () => {
@@ -1622,17 +1633,30 @@
       try {
         const ok = await window.wadiaaDirVerifyAccountPassword(pwd);
         if (!ok) return showAuthMsg("كلمة المرور غير صحيحة.", true);
+
         const uid = currentAuthUser.uid;
-        const schoolNum = localStorage.getItem("wadiaa_dir_school_num_v1") || "";
+        let schoolNum = cleanSchoolNum(localStorage.getItem("wadiaa_dir_school_num_v1") || "");
+        try {
+          const snap = await getDoc(doc(db, DIRECTOR_USERS_COLLECTION, uid));
+          if (snap.exists()) {
+            schoolNum = cleanSchoolNum((snap.data() || {}).schoolNum) || schoolNum;
+          }
+        } catch (_) {}
+
         const batch = writeBatch(db);
         batch.delete(doc(db, DIRECTOR_USERS_COLLECTION, uid));
         batch.delete(doc(db, SCHOOL_DIRECTORS_COLLECTION, uid));
         if (schoolNum) batch.delete(doc(db, DIRECTOR_LOCKS_COLLECTION, schoolNum));
-        try { await batch.commit(); } catch (_) {}
+        await batch.commit();
+
         await deleteUser(currentAuthUser);
         clearLocalSessionCache(uid);
+        currentAuthUser = null;
+        setAccountStatusUI(false, false, "منبه الحضور والأمان");
+        sessionBox.classList.add("hidden-view");
+        window.wadiaaDirSetAuthFormsVisible(true);
         window.wadiaaDirSyncProfile(null);
-        showAuthMsg("تم حذف الحساب نهائياً.", false);
+        showAuthMsg("تم حذف الحساب نهائياً وتحرير رقم المنبه.", false);
       } catch (err) {
         showAuthMsg(formatAuthError(err, "تعذر حذف الحساب"), true);
       } finally {
