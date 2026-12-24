@@ -555,7 +555,6 @@
       return out;
     }
 
-    // استخراج النص المشفر داخلياً دون فتح أي رابط خارجي
     function extractEncryptedToken(rawText) {
       const trimmed = String(rawText || "").trim();
       if (!trimmed) return "";
@@ -758,9 +757,8 @@
         return null;
       }
 
-      // البريد المعتمد داخل كود QR المشفر (أولوية لداخل QR، ثم الاحتياط المحلي فقط عند عدم وجوده)
       const qrAuthorizedEmail = normalizeEmail(
-        parsed.sourceEmail || parsed.authorizedEmail || parsed.authEmail || parsed.e || ""
+        parsed.sourceEmail || parsed.authorizedEmail || parsed.authEmail || ""
       );
       if (strictSigned && qrAuthorizedEmail && qrAuthorizedEmail !== fallbackAuthorizedEmail) {
         showScanFeedback(`${prefixTag}البريد المعتمد في الرمز غير مطابق`, true);
@@ -779,7 +777,11 @@
       const fullName = [firstName, lastName].filter(Boolean).join(" ").trim();
       const studentName = String(parsed.studentName || parsed.student_name || parsed.t || fullName || parsed.ref || "الطفل").trim();
       const studentNum = String(parsed.studentNum || parsed.student_num || parsed.n || "").trim();
-      const parentEmail = normalizeEmail(parsed.parentEmail || parsed.parent_email || parsed.pe || parsed.email || "");
+
+      // قراءة بريد ولي الأمر من كافة الحقول بما فيها h/e في شيفرة المولّد
+      const parentEmail = normalizeEmail(
+        parsed.parentEmail || parsed.parent_email || parsed.pe || parsed.email || parsed.e || ""
+      );
       const studentId = String(parsed.studentId || parsed.student_id || parsed.docId || parsed.i || `${payloadSchool}_${studentNum || studentName}`).trim();
 
       return {
@@ -812,7 +814,6 @@
       return `${hh}:${mm}:${ss}`;
     }
 
-    // المسحة الأولى: دخول | المسحة الثانية: خروج
     function toggleChildAttendance(schoolNum, studentId) {
       const stateMap = loadAttendanceStateMap();
       const key = `${schoolNum}__${studentId}`;
@@ -855,8 +856,6 @@
       const adminEmail = normalizeEmail(payload.authorizedEmail) || getAuthorizedSourceEmail();
       const isEntry = payload.action === "entry";
 
-      // دخول: الاسم واللقب + وقت الدخول
-      // خروج: الاسم واللقب + وقت الخروج + اليوم والشهر والسنة
       const messageText = isEntry
         ? `دخول إلى المدرسة — الاسم واللقب: ${payload.studentName} | وقت الدخول: ${payload.time}`
         : `خروج من المدرسة — الاسم واللقب: ${payload.studentName} | وقت الخروج: ${payload.time} | التاريخ: اليوم ${payload.day} / الشهر ${payload.month} / السنة ${payload.year}`;
