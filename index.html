@@ -124,7 +124,7 @@
     .prompt-dot { width: 11px; height: 11px; border-radius: 999px; background-color: var(--amber); box-shadow: 0 0 0 5px rgba(227, 158, 43, 0.22); }
     .prompt-label { margin: 0; font-size: 15px; font-weight: 700; color: #ffffff; }
 
-    .scan-feedback { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; font-weight: 800; text-align: center; display: none; line-height: 1.5; }
+    .scan-feedback { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; font-weight: 800; text-align: center; display: none; line-height: 1.5; word-break: break-word; }
     .scan-feedback.error { display: block; background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
     .scan-feedback.info { display: block; background: #dcfce7; color: #166534; border: 1px solid #86efac; }
 
@@ -421,6 +421,10 @@
     let recentScanCooldownMap = new Map();
     window.__wadiaaDirProfileReady = false;
 
+    function normalizeSchoolDigits(val) {
+      return String(val || "").replace(/[^0-9]/g, "").trim();
+    }
+
     function getAuthorizedSourceEmail() {
       const cached = String(localStorage.getItem(WADIAA_DIRECTOR_PROTOCOL.SOURCE_EMAIL_KEY) || "").trim().toLowerCase();
       return cached || WADIAA_DIRECTOR_PROTOCOL.DEFAULT_SOURCE_EMAIL;
@@ -470,7 +474,7 @@
     }
 
     function getActiveSchoolNum() {
-      return (localStorage.getItem(WADIAA_DIRECTOR_PROTOCOL.FIXED_SCHOOL_KEY) || "").replace(/[^0-9]/g, "").trim();
+      return normalizeSchoolDigits(localStorage.getItem(WADIAA_DIRECTOR_PROTOCOL.FIXED_SCHOOL_KEY) || "");
     }
 
     function closeGearPanels() {
@@ -482,7 +486,7 @@
     }
 
     window.wadiaaDirSyncProfile = function (profile) {
-      const schoolNum = String((profile && profile.schoolNum) || getActiveSchoolNum() || "").replace(/[^0-9]/g, "");
+      const schoolNum = normalizeSchoolDigits((profile && profile.schoolNum) || getActiveSchoolNum() || "");
       const hasAccount = Boolean(profile && (profile.isSignedIn || schoolNum));
 
       if (schoolNum && profile && profile.isVerified !== false) {
@@ -569,7 +573,7 @@
       try {
         const obj = JSON.parse(trimmed);
         if (obj && typeof obj === "object") {
-          const sNum = String(obj.schoolNum || obj.school || obj.schoolNumber || "").replace(/[^0-9]/g, "").trim();
+          const sNum = normalizeSchoolDigits(obj.schoolNum || obj.school || obj.schoolNumber || "");
           if (sNum && sNum !== activeSchoolNum) return null;
           return obj;
         }
@@ -577,18 +581,24 @@
       if (/^https?:\/\//i.test(trimmed)) {
         try {
           const u = new URL(trimmed);
-          const sNum = String(u.searchParams.get("school") || u.searchParams.get("schoolNum") || "").replace(/[^0-9]/g, "").trim();
+          const sNum = normalizeSchoolDigits(u.searchParams.get("school") || u.searchParams.get("schoolNum") || "");
+          const pin = String(u.searchParams.get("pin") || "").trim();
+          const student = String(u.searchParams.get("student") || u.searchParams.get("studentName") || "").trim();
           const parentEmail = String(u.searchParams.get("parentEmail") || u.searchParams.get("parent_email") || "").trim().toLowerCase();
-          const studentName = String(u.searchParams.get("student") || u.searchParams.get("studentName") || "").trim();
-          if (sNum || parentEmail || studentName) {
-            return { schoolNum: sNum || activeSchoolNum, parentEmail, studentName };
+          if (sNum || pin || student || parentEmail) {
+            return {
+              schoolNum: sNum || activeSchoolNum,
+              pin,
+              studentId: `${sNum || activeSchoolNum}_${pin || "0"}_${student || "0"}`,
+              studentName: student ? `تلميذ رقم ${student}` : "الطفل",
+              parentEmail
+            };
           }
         } catch (_) {}
       }
       return null;
     }
 
-    // فك التشفير عبر رقم المدرسة فقط (مع التحقق من البريد المعتمد إن وُجد)
     async function decryptPayloadAsync(rawText, sourceLabel = "") {
       if (typeof rawText !== "string") return null;
       const trimmed = extractEncryptedToken(rawText);
@@ -602,17 +612,19 @@
       }
 
       let parsed = null;
+      let strictSigned = false;
       if (trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.SIGNED_PREFIX)) {
+        strictSigned = true;
         const tokenBody = trimmed.slice(WADIAA_DIRECTOR_PROTOCOL.SIGNED_PREFIX.length).trim();
         const dotIdx = tokenBody.indexOf(".");
-        if (dotIdx <= 0) { showScanFeedback(`${prefixTag}تم رفض الرمز`, true); return null; }
+        if (dotIdx <= 0) { showScanFeedback(`${prefixTag}تم رفض الرمز (صيغة توقيع غير صالحة)`, true); return null; }
         const payloadPart = tokenBody.slice(0, dotIdx);
         const sigPart = tokenBody.slice(dotIdx + 1);
         let isValidSig = false;
         try { isValidSig = await verifyServerSignature(payloadPart, sigPart); } catch (_) { isValidSig = false; }
-        if (!isValidSig) { showScanFeedback(`${prefixTag}تم رفض الرمز`, true); return null; }
+        if (!isValidSig) { showScanFeedback(`${prefixTag}تم رفض الرمز (فشل التحقق من التوقيع)`, true); return null; }
         try { parsed = JSON.parse(new TextDecoder("utf-8").decode(base64UrlToBytes(payloadPart))); }
-        catch (_) { showScanFeedback(`${prefixTag}تم رفض الرمز`, true); return null; }
+        catch (_) { showScanFeedback(`${prefixTag}تم رفض الرمز (تعذر قراءة المحتوى)`, true); return null; }
       } else if (trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.UNIFIED_PREFIX) || trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.ENC_PREFIX)) {
         const payload = trimmed
           .replace(WADIAA_DIRECTOR_PROTOCOL.UNIFIED_PREFIX, "")
@@ -630,14 +642,14 @@
       }
 
       const sourceEmail = String(parsed.sourceEmail || parsed.authorizedEmail || "").trim().toLowerCase();
-      if (sourceEmail && sourceEmail !== authorizedEmail) {
+      if (strictSigned && sourceEmail && sourceEmail !== authorizedEmail) {
         showScanFeedback(`${prefixTag}البريد المعتمد في الرمز غير مطابق`, true);
         return null;
       }
 
-      const payloadSchool = String(parsed.schoolNum || parsed.school || parsed.schoolNumber || activeSchoolNum).replace(/[^0-9]/g, "").trim();
+      const payloadSchool = normalizeSchoolDigits(parsed.schoolNum || parsed.school || parsed.schoolNumber || activeSchoolNum);
       if (!payloadSchool || payloadSchool !== activeSchoolNum) {
-        showScanFeedback(`${prefixTag}رقم المدرسة في الرمز لا يطابق رقم المنبه`, true);
+        showScanFeedback(`${prefixTag}رقم المدرسة في الرمز (${payloadSchool || "—"}) لا يطابق رقم المنبه (${activeSchoolNum})`, true);
         return null;
       }
 
@@ -793,7 +805,7 @@
       try {
         const res = await window.wadiaaDirUpdateProfileMeta?.({
           role: "attendance_alarm",
-          schoolNum: String(editSchoolInput?.value || "").replace(/[^0-9]/g, "").trim()
+          schoolNum: normalizeSchoolDigits(editSchoolInput?.value)
         });
         if (res && res.ok) {
           if (msgEl) { msgEl.textContent = "تم حفظ بيانات الحساب بنجاح."; msgEl.className = "success"; }
@@ -834,6 +846,9 @@
     const btnGalleryCapture = document.getElementById("btn-gallery-capture");
     const offscreenCanvas = document.createElement("canvas");
     const offscreenCtx = offscreenCanvas.getContext("2d", { willReadFrequently: true });
+    const barcodeDetector = ("BarcodeDetector" in window)
+      ? new window.BarcodeDetector({ formats: ["qr_code"] })
+      : null;
 
     let activeStream = null, isScanning = false, isStarting = false, scanTimerId = null, isVerifyingScan = false;
 
@@ -872,6 +887,24 @@
         return false;
       }
       return true;
+    }
+
+    async function decodeQrFromCanvas(canvas, imgData, allowInvertBoth = false) {
+      if (barcodeDetector) {
+        try {
+          const detections = await barcodeDetector.detect(canvas);
+          const hit = detections?.find((d) => d && d.rawValue);
+          if (hit?.rawValue) return String(hit.rawValue).trim();
+        } catch (_) {}
+      }
+      if (typeof window.jsQR === "function") {
+        let code = window.jsQR(imgData.data, canvas.width, canvas.height, { inversionAttempts: "dontInvert" });
+        if (!code && allowInvertBoth) {
+          code = window.jsQR(imgData.data, canvas.width, canvas.height, { inversionAttempts: "attemptBoth" });
+        }
+        if (code && code.data) return String(code.data).trim();
+      }
+      return "";
     }
 
     async function handleScannedDataAsync(rawQrValue, sourceLabel = "") {
@@ -923,7 +956,7 @@
       isStarting = true;
       setCameraPrompt("جاري تشغيل الكاميرا...");
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: "environment" } }, audio: false })
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false })
           .catch(() => navigator.mediaDevices.getUserMedia({ video: true, audio: false }));
         activeStream = stream;
         videoPreview.srcObject = stream;
@@ -935,22 +968,25 @@
         const scanStep = async () => {
           if (!isScanning) return;
           if (videoPreview.readyState === videoPreview.HAVE_ENOUGH_DATA && videoPreview.videoWidth > 0) {
-            const maxDim = 640;
+            const maxDim = 720;
             const scale = Math.min(1, maxDim / Math.max(videoPreview.videoWidth, videoPreview.videoHeight));
             offscreenCanvas.width = Math.max(1, Math.floor(videoPreview.videoWidth * scale));
             offscreenCanvas.height = Math.max(1, Math.floor(videoPreview.videoHeight * scale));
             offscreenCtx.drawImage(videoPreview, 0, 0, offscreenCanvas.width, offscreenCanvas.height);
             const imgData = offscreenCtx.getImageData(0, 0, offscreenCanvas.width, offscreenCanvas.height);
-            const code = jsQR(imgData.data, offscreenCanvas.width, offscreenCanvas.height, { inversionAttempts: "dontInvert" });
-            if (code && code.data) {
-              await handleScannedDataAsync(code.data, "الكاميرا");
+            const qrData = await decodeQrFromCanvas(offscreenCanvas, imgData, true);
+            if (qrData) {
+              await handleScannedDataAsync(qrData, "الكاميرا");
             }
           }
-          scanTimerId = setTimeout(scanStep, 280);
+          scanTimerId = setTimeout(scanStep, 260);
         };
-        scanTimerId = setTimeout(scanStep, 280);
-      } catch (_) { stopCameraTracks(); setCameraPrompt(DEFAULT_CAMERA_LABEL); }
-      finally { isStarting = false; }
+        scanTimerId = setTimeout(scanStep, 260);
+      } catch (_) {
+        stopCameraTracks();
+        setCameraPrompt(DEFAULT_CAMERA_LABEL);
+        showScanFeedback("تعذر تشغيل الكاميرا. تأكد من منح الإذن أو استخدم المعرض.", true);
+      } finally { isStarting = false; }
     }
 
     function scanGalleryFile(file, sourceLabel = "المعرض") {
@@ -959,15 +995,15 @@
       reader.onload = () => {
         const img = new Image();
         img.onload = async () => {
-          const maxDim = 1024;
+          const maxDim = 1280;
           const natW = img.naturalWidth || img.width, natH = img.naturalHeight || img.height;
           const scale = Math.min(1, maxDim / Math.max(natW, natH));
           offscreenCanvas.width = Math.max(1, Math.floor(natW * scale));
           offscreenCanvas.height = Math.max(1, Math.floor(natH * scale));
           offscreenCtx.drawImage(img, 0, 0, offscreenCanvas.width, offscreenCanvas.height);
           const imgData = offscreenCtx.getImageData(0, 0, offscreenCanvas.width, offscreenCanvas.height);
-          const code = jsQR(imgData.data, offscreenCanvas.width, offscreenCanvas.height, { inversionAttempts: "attemptBoth" });
-          if (code && code.data) await handleScannedDataAsync(code.data, sourceLabel);
+          const qrData = await decodeQrFromCanvas(offscreenCanvas, imgData, true);
+          if (qrData) await handleScannedDataAsync(qrData, sourceLabel);
           else showScanFeedback("لم يتم العثور على رمز QR في الصورة.", true);
         };
         img.src = reader.result;
@@ -1003,7 +1039,6 @@
     galleryFileInput.addEventListener("change", (e) => { const f = e.target.files?.[0]; if (f) scanGalleryFile(f, "المعرض"); });
     galleryCameraInput.addEventListener("change", (e) => { const f = e.target.files?.[0]; if (f) scanGalleryFile(f, "كاميرا المعرض"); });
 
-    // استقبال رمز مشفر من كاميرا الهاتف أو رابط خارجي عبر URL (?qr=... أو #...)
     window.wadiaaReceiveExternalQr = async function (rawQrValue) {
       if (!rawQrValue) return;
       await handleScannedDataAsync(String(rawQrValue), "كاميرا الهاتف");
