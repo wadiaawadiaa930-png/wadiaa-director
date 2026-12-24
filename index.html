@@ -403,6 +403,7 @@
       UNIFIED_PREFIX: "WADIAA_UNIFIED:",
       ENC_PREFIX: "WADIAA_ENC:",
       AES_PREFIX: "WADIAA_AES_V1:",
+      NUMERIC_HEADER: "9",
       AES_PASSPHRASE: "WADIAA_ULTRA_SECURE_2026_KEY",
       AES_SALT: "WADIAA_SALT_V1",
       DEFAULT_SOURCE_EMAIL: "wadiaawadiaa930@gmail.com",
@@ -437,13 +438,17 @@
       return String(val || "").replace(/[^0-9]/g, "").trim();
     }
 
+    function normalizeEmail(val) {
+      return String(val || "").trim().toLowerCase();
+    }
+
     function getAuthorizedSourceEmail() {
-      const cached = String(localStorage.getItem(WADIAA_DIRECTOR_PROTOCOL.SOURCE_EMAIL_KEY) || "").trim().toLowerCase();
+      const cached = normalizeEmail(localStorage.getItem(WADIAA_DIRECTOR_PROTOCOL.SOURCE_EMAIL_KEY) || "");
       return cached || WADIAA_DIRECTOR_PROTOCOL.DEFAULT_SOURCE_EMAIL;
     }
 
     window.wadiaaDirSetAuthorizedSourceConfig = function (email) {
-      const cleaned = String(email || "").trim().toLowerCase();
+      const cleaned = normalizeEmail(email);
       if (cleaned) localStorage.setItem(WADIAA_DIRECTOR_PROTOCOL.SOURCE_EMAIL_KEY, cleaned);
     };
 
@@ -536,6 +541,21 @@
       return bytes;
     }
 
+    function digitsToBytes(digitsStr) {
+      const cleaned = String(digitsStr || "").replace(/[^0-9]/g, "");
+      if (!cleaned.startsWith(WADIAA_DIRECTOR_PROTOCOL.NUMERIC_HEADER)) return null;
+      const body = cleaned.slice(WADIAA_DIRECTOR_PROTOCOL.NUMERIC_HEADER.length);
+      if (body.length < 3 || body.length % 3 !== 0) return null;
+      const out = new Uint8Array(body.length / 3);
+      for (let i = 0; i < out.length; i++) {
+        const val = parseInt(body.slice(i * 3, i * 3 + 3), 10);
+        if (!Number.isFinite(val) || val < 0 || val > 255) return null;
+        out[i] = val;
+      }
+      return out;
+    }
+
+    // استخراج النص المشفر داخلياً دون فتح أي رابط خارجي
     function extractEncryptedToken(rawText) {
       const trimmed = String(rawText || "").trim();
       if (!trimmed) return "";
@@ -552,7 +572,7 @@
 
     async function deriveAesKey(schoolNum, authorizedEmail) {
       const enc = new TextEncoder();
-      const material = `${WADIAA_DIRECTOR_PROTOCOL.AES_PASSPHRASE}|${normalizeSchoolDigits(schoolNum)}|${String(authorizedEmail || "").trim().toLowerCase()}`;
+      const material = `${WADIAA_DIRECTOR_PROTOCOL.AES_PASSPHRASE}|${normalizeSchoolDigits(schoolNum)}|${normalizeEmail(authorizedEmail)}`;
       const baseKey = await crypto.subtle.importKey("raw", enc.encode(material), "PBKDF2", false, ["deriveKey"]);
       return crypto.subtle.deriveKey(
         { name: "PBKDF2", salt: enc.encode(WADIAA_DIRECTOR_PROTOCOL.AES_SALT), iterations: 120000, hash: "SHA-256" },
@@ -561,6 +581,37 @@
         false,
         ["decrypt"]
       );
+    }
+
+    async function decryptNumericAesPayload(digitsStr, activeSchoolNum, authorizedEmail) {
+      if (!window.crypto?.subtle) return null;
+      const packed = digitsToBytes(digitsStr);
+      if (!packed || packed.length < 14) return null;
+
+      const ivLen = packed[0];
+      if (ivLen < 8 || ivLen > 24 || 1 + ivLen >= packed.length) return null;
+      const iv = packed.slice(1, 1 + ivLen);
+      const cipherBytes = packed.slice(1 + ivLen);
+
+      const schools = Array.from(new Set([normalizeSchoolDigits(activeSchoolNum), ""]));
+      const emails = Array.from(new Set([normalizeEmail(authorizedEmail), WADIAA_DIRECTOR_PROTOCOL.DEFAULT_SOURCE_EMAIL, ""]));
+
+      for (const s of schools) {
+        for (const em of emails) {
+          const key = await deriveAesKey(s, em);
+          for (const useAad of [true, false]) {
+            try {
+              const params = useAad
+                ? { name: "AES-GCM", iv, additionalData: iv }
+                : { name: "AES-GCM", iv };
+              const plainBuf = await crypto.subtle.decrypt(params, key, cipherBytes);
+              const parsed = JSON.parse(new TextDecoder("utf-8").decode(plainBuf));
+              if (parsed && typeof parsed === "object") return parsed;
+            } catch (_) {}
+          }
+        }
+      }
+      return null;
     }
 
     async function decryptAesV1(token, activeSchoolNum, authorizedEmail) {
@@ -573,7 +624,7 @@
       const cipherBytes = base64UrlToBytes(body.slice(dotIdx + 1));
 
       const schools = Array.from(new Set([normalizeSchoolDigits(activeSchoolNum), ""]));
-      const emails = Array.from(new Set([String(authorizedEmail || "").trim().toLowerCase(), WADIAA_DIRECTOR_PROTOCOL.DEFAULT_SOURCE_EMAIL]));
+      const emails = Array.from(new Set([normalizeEmail(authorizedEmail), WADIAA_DIRECTOR_PROTOCOL.DEFAULT_SOURCE_EMAIL, ""]));
 
       for (const s of schools) {
         for (const em of emails) {
@@ -635,14 +686,16 @@
           const sNum = normalizeSchoolDigits(u.searchParams.get("school") || u.searchParams.get("schoolNum") || "");
           const pin = String(u.searchParams.get("pin") || "").trim();
           const student = String(u.searchParams.get("student") || u.searchParams.get("studentName") || "").trim();
-          const parentEmail = String(u.searchParams.get("parentEmail") || u.searchParams.get("parent_email") || "").trim().toLowerCase();
-          if (sNum || pin || student || parentEmail) {
+          const parentEmail = normalizeEmail(u.searchParams.get("parentEmail") || u.searchParams.get("parent_email") || "");
+          const authEmail = normalizeEmail(u.searchParams.get("authEmail") || u.searchParams.get("sourceEmail") || "");
+          if (sNum || pin || student || parentEmail || authEmail) {
             return {
               schoolNum: sNum,
               pin,
               studentId: `${sNum}_${pin || "0"}_${student || "0"}`,
               studentName: student ? `تلميذ رقم ${student}` : "الطفل",
-              parentEmail
+              parentEmail,
+              sourceEmail: authEmail
             };
           }
         } catch (_) {}
@@ -654,7 +707,7 @@
       if (typeof rawText !== "string") return null;
       const trimmed = extractEncryptedToken(rawText);
       const activeSchoolNum = getActiveSchoolNum();
-      const authorizedEmail = getAuthorizedSourceEmail();
+      const fallbackAuthorizedEmail = getAuthorizedSourceEmail();
       const prefixTag = sourceLabel ? `[${sourceLabel}] ` : "";
 
       if (!activeSchoolNum) {
@@ -665,8 +718,14 @@
       let parsed = null;
       let strictSigned = false;
 
-      if (trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.AES_PREFIX)) {
-        parsed = await decryptAesV1(trimmed, activeSchoolNum, authorizedEmail);
+      if (/^9[0-9]{15,}$/.test(trimmed)) {
+        parsed = await decryptNumericAesPayload(trimmed, activeSchoolNum, fallbackAuthorizedEmail);
+        if (!parsed) {
+          showScanFeedback(`${prefixTag}تعذر فك تشفير الرمز الرقمي أو المفتاح غير مطابق.`, true);
+          return null;
+        }
+      } else if (trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.AES_PREFIX)) {
+        parsed = await decryptAesV1(trimmed, activeSchoolNum, fallbackAuthorizedEmail);
         if (!parsed) {
           showScanFeedback(`${prefixTag}تعذر فك تشفير الرمز أو المفتاح غير مطابق.`, true);
           return null;
@@ -699,28 +758,33 @@
         return null;
       }
 
-      const sourceEmail = String(parsed.sourceEmail || parsed.authorizedEmail || "").trim().toLowerCase();
-      if (strictSigned && sourceEmail && sourceEmail !== authorizedEmail) {
+      // البريد المعتمد داخل كود QR المشفر (أولوية لداخل QR، ثم الاحتياط المحلي فقط عند عدم وجوده)
+      const qrAuthorizedEmail = normalizeEmail(
+        parsed.sourceEmail || parsed.authorizedEmail || parsed.authEmail || parsed.e || ""
+      );
+      if (strictSigned && qrAuthorizedEmail && qrAuthorizedEmail !== fallbackAuthorizedEmail) {
         showScanFeedback(`${prefixTag}البريد المعتمد في الرمز غير مطابق`, true);
         return null;
       }
+      const effectiveAuthorizedEmail = qrAuthorizedEmail || fallbackAuthorizedEmail;
 
-      const payloadSchool = normalizeSchoolDigits(parsed.schoolNum || parsed.school || parsed.schoolNumber || "");
+      const payloadSchool = normalizeSchoolDigits(parsed.schoolNum || parsed.school || parsed.schoolNumber || parsed.s || "");
       if (!payloadSchool || payloadSchool !== activeSchoolNum) {
         showScanFeedback(`${prefixTag}رقم المدرسة في الرمز (${payloadSchool || "—"}) لا يطابق رقم التطبيق (${activeSchoolNum})`, true);
         return null;
       }
 
-      const firstName = String(parsed.firstName || parsed.first_name || "").trim();
-      const lastName = String(parsed.lastName || parsed.last_name || "").trim();
+      const firstName = String(parsed.firstName || parsed.first_name || parsed.fn || "").trim();
+      const lastName = String(parsed.lastName || parsed.last_name || parsed.ln || "").trim();
       const fullName = [firstName, lastName].filter(Boolean).join(" ").trim();
-      const studentName = String(parsed.studentName || parsed.student_name || fullName || parsed.ref || "الطفل").trim();
-      const studentNum = String(parsed.studentNum || parsed.student_num || "").trim();
-      const parentEmail = String(parsed.parentEmail || parsed.parent_email || parsed.email || "").trim().toLowerCase();
-      const studentId = String(parsed.studentId || parsed.student_id || `${payloadSchool}_${studentNum || studentName}`).trim();
+      const studentName = String(parsed.studentName || parsed.student_name || parsed.t || fullName || parsed.ref || "الطفل").trim();
+      const studentNum = String(parsed.studentNum || parsed.student_num || parsed.n || "").trim();
+      const parentEmail = normalizeEmail(parsed.parentEmail || parsed.parent_email || parsed.pe || parsed.email || "");
+      const studentId = String(parsed.studentId || parsed.student_id || parsed.docId || parsed.i || `${payloadSchool}_${studentNum || studentName}`).trim();
 
       return {
         schoolNum: activeSchoolNum,
+        authorizedEmail: effectiveAuthorizedEmail,
         parentEmail,
         studentId,
         studentName
@@ -748,6 +812,7 @@
       return `${hh}:${mm}:${ss}`;
     }
 
+    // المسحة الأولى: دخول | المسحة الثانية: خروج
     function toggleChildAttendance(schoolNum, studentId) {
       const stateMap = loadAttendanceStateMap();
       const key = `${schoolNum}__${studentId}`;
@@ -787,7 +852,15 @@
       if (!isEmailJsConfigured || !window.emailjs) {
         return { sent: false, reason: "missing_service_or_template_id" };
       }
-      const adminEmail = getAuthorizedSourceEmail();
+      const adminEmail = normalizeEmail(payload.authorizedEmail) || getAuthorizedSourceEmail();
+      const isEntry = payload.action === "entry";
+
+      // دخول: الاسم واللقب + وقت الدخول
+      // خروج: الاسم واللقب + وقت الخروج + اليوم والشهر والسنة
+      const messageText = isEntry
+        ? `دخول إلى المدرسة — الاسم واللقب: ${payload.studentName} | وقت الدخول: ${payload.time}`
+        : `خروج من المدرسة — الاسم واللقب: ${payload.studentName} | وقت الخروج: ${payload.time} | التاريخ: اليوم ${payload.day} / الشهر ${payload.month} / السنة ${payload.year}`;
+
       const templateParams = {
         to_email: payload.parentEmail,
         parentEmail: payload.parentEmail,
@@ -802,9 +875,7 @@
         day: payload.day,
         month: payload.month,
         year: payload.year,
-        message: payload.action === "entry"
-          ? `تم تسجيل دخول ${payload.studentName} إلى المدرسة الساعة ${payload.time} بتاريخ ${payload.fullDate}.`
-          : `تم تسجيل خروج ${payload.studentName} من المدرسة الساعة ${payload.time} بتاريخ ${payload.fullDate}.`
+        message: messageText
       };
       try {
         await window.emailjs.send(
@@ -1002,6 +1073,7 @@
         const attendance = toggleChildAttendance(decrypted.schoolNum, decrypted.studentId);
         const mailRes = await sendParentAttendanceEmail({
           schoolNum: decrypted.schoolNum,
+          authorizedEmail: decrypted.authorizedEmail,
           parentEmail: decrypted.parentEmail,
           studentName: decrypted.studentName,
           ...attendance
@@ -1014,7 +1086,10 @@
             ? " (أدخل SERVICE_ID و TEMPLATE_ID لتفعيل الإرسال)"
             : (mailRes.sent ? ` — أُرسل إلى ${decrypted.parentEmail}` : ` — فشل الإرسال (${mailRes.reason})`));
 
-        showScanFeedback(`${tag}${attendance.statusLabel}: ${decrypted.studentName} — الوقت: ${attendance.time} | التاريخ: ${attendance.fullDate}${mailNote}`, false);
+        const datePart = attendance.action === "exit"
+          ? ` | اليوم ${attendance.day}/${attendance.month}/${attendance.year}`
+          : "";
+        showScanFeedback(`${tag}${attendance.statusLabel}: ${decrypted.studentName} — الوقت: ${attendance.time}${datePart}${mailNote}`, false);
         return true;
       } finally {
         isDispatchingAttendance = false;
