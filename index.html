@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>وديعة | WADIAA — عارض الملفات الذكي (المدير (ة))</title>
+  <title>وديعة | WADIAA — منبه الحضور والأمان</title>
 
   <meta name="theme-color" content="#0c3559" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -16,6 +16,7 @@
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jsqr/1.4.0/jsQR.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 
   <style>
     :root {
@@ -142,11 +143,14 @@
     .toggle-pass-btn { position: absolute; left: 8px; border: 1px solid var(--border); background: #f4f7fa; color: var(--navy); border-radius: 7px; padding: 4px 8px; font-family: inherit; font-size: 11px; font-weight: 800; cursor: pointer; }
     .name-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
-    .role-frame-box { border: 1.5px solid var(--border); background: #f4f8fc; border-radius: 14px; padding: 12px; margin-bottom: 14px; }
-    .role-frame-box label { display: block; font-size: 12.5px; font-weight: 800; color: var(--navy); margin-bottom: 8px; text-align: center; }
-    .role-toggle-group { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .role-btn { padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--border); background: #ffffff; color: var(--navy); font-family: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer; }
-    .role-btn.active { background: #e8f5f2; border-color: var(--teal); color: var(--teal); box-shadow: 0 2px 8px rgba(11, 138, 116, 0.14); }
+    .role-locked-box {
+      border: 1.5px solid var(--teal); background: #e8f5f2; border-radius: 14px;
+      padding: 10px 12px; margin-bottom: 14px; display: flex; align-items: center;
+      justify-content: space-between; font-size: 13px; font-weight: 800; color: var(--navy);
+    }
+    .role-locked-badge {
+      background: var(--teal); color: #fff; padding: 3px 10px; border-radius: 999px; font-size: 12px;
+    }
 
     .auth-submit-btn { width: 100%; padding: 11px; border: none; border-radius: 10px; background: var(--navy); color: #ffffff; font-family: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
     .auth-submit-btn:disabled { opacity: 0.65; cursor: wait; }
@@ -203,11 +207,11 @@
           </svg>
         </div>
         <div class="brand-meta">
-          <h1 class="brand-title">WADIAA | وديعة</h1>
+          <h1 class="brand-title">WADIAA | منبه الحضور والأمان</h1>
         </div>
         <button id="open-auth-modal-btn" class="account-chip-btn" type="button">
           <span id="account-led" class="account-led" aria-hidden="true"></span>
-          <span id="account-chip-label">الحساب</span>
+          <span id="account-chip-label">منبه الحضور والأمان</span>
         </button>
       </header>
 
@@ -251,7 +255,7 @@
   <div id="auth-modal" class="auth-modal-backdrop" role="dialog" aria-modal="true">
     <div class="auth-modal-card">
       <div class="auth-modal-head">
-        <h2 id="auth-modal-title" class="auth-modal-title">حساب المدير (ة) — وديعة</h2>
+        <h2 id="auth-modal-title" class="auth-modal-title">منبه الحضور والأمان — وديعة</h2>
         <div class="modal-head-actions">
           <button id="btn-open-gear" class="gear-btn" type="button" title="إعدادات الحساب" aria-label="إعدادات الحساب">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -265,14 +269,14 @@
 
       <div id="auth-session-box" class="auth-session-box hidden-view">
         <div class="profile-grid">
-          <div class="profile-item"><span class="profile-label">الصفة</span><strong id="profile-role" class="profile-value">—</strong></div>
-          <div class="profile-item"><span class="profile-label">رقم المدرسة</span><strong id="profile-school-num" class="profile-value" dir="ltr">—</strong></div>
+          <div class="profile-item"><span class="profile-label">الخدمة</span><strong id="profile-role" class="profile-value">منبه الحضور والأمان</strong></div>
+          <div class="profile-item"><span class="profile-label">رقم المنبه / المدرسة</span><strong id="profile-school-num" class="profile-value" dir="ltr">—</strong></div>
           <div class="profile-item"><span class="profile-label">الاسم</span><strong id="profile-first-name" class="profile-value">—</strong></div>
           <div class="profile-item"><span class="profile-label">اللقب</span><strong id="profile-last-name" class="profile-value">—</strong></div>
           <div class="profile-item full-width"><span class="profile-label">عنوان الإيميل</span><strong id="auth-user-email" class="profile-value" dir="ltr">—</strong></div>
         </div>
 
-        <button id="btn-retry-dir-sync" type="button" class="auth-link-btn" style="display:none; margin-top:6px;">إعادة مزامنة وحجز رقم المدرسة الآن</button>
+        <button id="btn-retry-dir-sync" type="button" class="auth-link-btn" style="display:none; margin-top:6px;">إعادة مزامنة وحجز رقم المنبه الآن</button>
 
         <div id="verify-alert-box" style="display:none; margin-top:8px; padding:8px; background:#fff3cd; border:1px solid #ffeeba; border-radius:8px; color:#856404; font-size:12px;">
           لم يتم تأكيد بريدك الإلكتروني بعد. بمجرد التأكيد سيتم الدخول تلقائياً للحساب.<br />
@@ -305,21 +309,18 @@
           </div>
 
           <div style="margin-bottom:8px;">
-            <label for="edit-role-select" style="font-size:11.5px;font-weight:800;display:block;margin-bottom:3px;">الصفة</label>
-            <select id="edit-role-select" style="width:100%;padding:7px 9px;border-radius:8px;border:1px solid var(--border);font-family:inherit;font-size:13px;background:#fff;">
-              <option value="director_male">مدير</option>
-              <option value="director_female">مديرة</option>
-            </select>
+            <label style="font-size:11.5px;font-weight:800;display:block;margin-bottom:3px;">الخدمة (مثبتة)</label>
+            <input type="text" value="منبه الحضور والأمان" disabled style="width:100%;padding:7px 9px;border-radius:8px;border:1px solid var(--border);font-family:inherit;font-size:13px;background:#f1f5f9;color:var(--navy);font-weight:800;" />
           </div>
 
           <div style="margin-bottom:10px;padding-top:8px;border-top:1px solid var(--border);">
-            <label for="edit-school-num-input" style="font-size:11.5px;font-weight:800;display:block;margin-bottom:4px;">رقم المدرسة (تعديل يدوي)</label>
+            <label for="edit-school-num-input" style="font-size:11.5px;font-weight:800;display:block;margin-bottom:4px;">رقم المنبه / المدرسة (لا يُقبل إذا كان محجوزاً لآخر)</label>
             <input id="edit-school-num-input" type="text" inputmode="numeric" pattern="[0-9]*" dir="ltr" style="width:100%;padding:7px 9px;border-radius:8px;border:1px solid var(--border);font-family:'Inter',monospace;font-weight:700;" />
           </div>
 
           <button id="btn-save-settings-meta" type="button" class="auth-submit-btn" style="margin-bottom:6px;padding:9px;font-size:13px;">حفظ بيانات الحساب</button>
 
-          <button id="btn-auth-delete" class="auth-delete-btn" type="button">حذف الحساب نهائياً وتحرير رقم المدرسة</button>
+          <button id="btn-auth-delete" class="auth-delete-btn" type="button">حذف الحساب نهائياً وتحرير رقم المنبه</button>
           <div id="delete-password-panel" style="display:none;margin-top:8px;padding:10px;border-radius:10px;background:#fef2f2;border:1px solid #fca5a5;">
             <label for="delete-account-password" style="font-size:11.5px;font-weight:800;color:#991b1b;display:block;margin-bottom:5px;">تأكيد كلمة سر الحساب للحذف النهائي:</label>
             <div style="display:flex;gap:6px;">
@@ -355,14 +356,11 @@
         </form>
 
         <form id="auth-signup-form" class="hidden-view">
-          <div class="role-frame-box">
-            <label>الصفة</label>
-            <div class="role-toggle-group">
-              <button id="btn-role-male" type="button" class="role-btn active" data-role="director_male">مدير</button>
-              <button id="btn-role-female" type="button" class="role-btn" data-role="director_female">مديرة</button>
-            </div>
-            <input id="signup-role" type="hidden" value="director_male" />
+          <div class="role-locked-box">
+            <span>الخدمة المعتمدة</span>
+            <span class="role-locked-badge">منبه الحضور والأمان</span>
           </div>
+          <input id="signup-role" type="hidden" value="attendance_alarm" />
 
           <div class="auth-field">
             <div class="name-row">
@@ -371,7 +369,7 @@
             </div>
           </div>
           <div class="auth-field">
-            <label for="signup-school-num">رقم المدرسة</label>
+            <label for="signup-school-num">رقم المنبه / المدرسة</label>
             <input id="signup-school-num" type="text" inputmode="numeric" pattern="[0-9]*" dir="ltr" placeholder="123456" required />
           </div>
           <div class="auth-field"><label for="signup-email">البريد الإلكتروني</label><input id="signup-email" type="email" required /></div>
@@ -401,7 +399,7 @@
       <div class="file-topbar-left">
         <canvas id="qr-mini-canvas" width="34" height="34"></canvas>
         <div style="display:flex;flex-direction:column;min-width:0;">
-          <h2 class="file-topbar-title">وديعة</h2>
+          <h2 class="file-topbar-title">منبه الحضور والأمان</h2>
           <span id="file-topbar-sub" class="file-topbar-sub"></span>
         </div>
       </div>
@@ -431,6 +429,42 @@
       });
     })();
 
+    const WADIAA_EMAILJS_CONFIG = Object.freeze({
+      ENABLED: false, // غيّر إلى true بعد وضع المفاتيح
+      PUBLIC_KEY: "YOUR_EMAILJS_PUBLIC_KEY",
+      SERVICE_ID: "YOUR_EMAILJS_SERVICE_ID",
+      TEMPLATE_ID: "YOUR_EMAILJS_TEMPLATE_ID"
+    });
+
+    if (window.emailjs && WADIAA_EMAILJS_CONFIG.ENABLED) {
+      window.emailjs.init({ publicKey: WADIAA_EMAILJS_CONFIG.PUBLIC_KEY });
+    }
+
+    async function sendAttendanceEmailNotification({ parentEmail, studentName, status, time, date }) {
+      if (!WADIAA_EMAILJS_CONFIG.ENABLED || !window.emailjs || !parentEmail) return { sent: false, reason: "disabled" };
+      const adminEmail = getAuthorizedSourceEmail();
+      const params = {
+        parentEmail,
+        reply_to: adminEmail,
+        cc_email: adminEmail,
+        student_name: studentName || "طالب",
+        status: status || "دخول",
+        time: time || "",
+        date: date || ""
+      };
+      try {
+        await window.emailjs.send(
+          WADIAA_EMAILJS_CONFIG.SERVICE_ID,
+          WADIAA_EMAILJS_CONFIG.TEMPLATE_ID,
+          params
+        );
+        return { sent: true };
+      } catch (err) {
+        console.warn("[EmailJS]", err);
+        return { sent: false, reason: err?.message || "error" };
+      }
+    }
+
     const WADIAA_DIRECTOR_PROTOCOL = Object.freeze({
       SIGNED_PREFIX: "WADIAA_SIGNED:",
       UNIFIED_PREFIX: "WADIAA_UNIFIED:",
@@ -458,23 +492,12 @@
 
     const editFirstNameInput = document.getElementById("edit-first-name-input");
     const editLastNameInput = document.getElementById("edit-last-name-input");
-    const editRoleSelect = document.getElementById("edit-role-select");
     const saveSettingsMetaBtn = document.getElementById("btn-save-settings-meta");
 
     let securityUnlockGranted = false;
     let verifiedToastTimer = null;
     let activeTransientSessionId = "";
     window.__wadiaaDirProfileReady = false;
-
-    function normalizeRoleCode(role) {
-      const val = String(role || "").trim().toLowerCase();
-      if (val === "director_female" || val === "female" || val === "مديرة") return "director_female";
-      return "director_male";
-    }
-
-    function normalizeRoleLabel(role) {
-      return normalizeRoleCode(role) === "director_female" ? "مديرة" : "مدير";
-    }
 
     function getAuthorizedSourceEmail() {
       const cached = String(localStorage.getItem(WADIAA_DIRECTOR_PROTOCOL.SOURCE_EMAIL_KEY) || "").trim().toLowerCase();
@@ -525,27 +548,20 @@
       if (gearUnlockPasswordInput) gearUnlockPasswordInput.value = "";
     }
 
-    function syncRoleLabels(role, isSignedIn = false) {
-      const roleCode = normalizeRoleCode(role);
-      const word = normalizeRoleLabel(roleCode);
+    function syncRoleLabels(isSignedIn = false) {
       const modalTitleEl = document.getElementById("auth-modal-title");
-      const headerLabel = isSignedIn ? word : "المدير (ة)";
       if (modalTitleEl) {
-        modalTitleEl.textContent = isSignedIn
-          ? `حساب ${word} — وديعة`
-          : "حساب المدير (ة) — وديعة";
+        modalTitleEl.textContent = isSignedIn ? "منبه الحضور والأمان — وديعة" : "منبه الحضور والأمان — وديعة";
       }
-      document.title = `وديعة | WADIAA — عارض الملفات الذكي (${headerLabel})`;
+      document.title = "وديعة | WADIAA — منبه الحضور والأمان";
     }
 
     window.wadiaaDirSyncProfile = function (profile) {
       const firstName = String((profile && profile.firstName) || "").trim();
       const lastName = String((profile && profile.lastName) || "").trim();
       const schoolNum = String((profile && profile.schoolNum) || getActiveSchoolNum() || "").replace(/[^0-9]/g, "");
-      const roleCode = normalizeRoleCode(profile && profile.role);
-      const roleLabel = normalizeRoleLabel(roleCode);
       const hasAccount = Boolean(profile && (profile.isSignedIn || firstName || lastName || schoolNum));
-      syncRoleLabels(roleCode, hasAccount);
+      syncRoleLabels(hasAccount);
 
       if (schoolNum && profile && profile.isVerified !== false) {
         localStorage.setItem(WADIAA_DIRECTOR_PROTOCOL.FIXED_SCHOOL_KEY, schoolNum);
@@ -555,12 +571,11 @@
 
       if (editFirstNameInput) editFirstNameInput.value = firstName;
       if (editLastNameInput) editLastNameInput.value = lastName;
-      if (editRoleSelect) editRoleSelect.value = roleCode;
       if (editSchoolInput) editSchoolInput.value = schoolNum;
 
       if (profile && (firstName || lastName || schoolNum)) {
         localStorage.setItem(WADIAA_DIRECTOR_PROTOCOL.PROFILE_KEY, JSON.stringify({
-          firstName, lastName, role: roleCode, schoolNum, isVerified: Boolean(profile.isVerified)
+          firstName, lastName, role: "attendance_alarm", schoolNum, isVerified: Boolean(profile.isVerified)
         }));
       } else if (!profile) {
         localStorage.removeItem(WADIAA_DIRECTOR_PROTOCOL.PROFILE_KEY);
@@ -568,7 +583,7 @@
         closeGearPanels();
       }
 
-      document.getElementById("profile-role").textContent = hasAccount ? roleLabel : "—";
+      document.getElementById("profile-role").textContent = hasAccount ? "منبه الحضور والأمان" : "—";
       document.getElementById("profile-school-num").textContent = schoolNum || "—";
       document.getElementById("profile-first-name").textContent = firstName || "—";
       document.getElementById("profile-last-name").textContent = lastName || "—";
@@ -645,7 +660,7 @@
       const prefixTag = sourceLabel ? `[${sourceLabel}] ` : "";
 
       if (!activeSchoolNum) {
-        showScanFeedback(`${prefixTag}يجب ضبط رقم المدرسة في حساب المدير (ة) قبل فتح أي ملف.`, true);
+        showScanFeedback(`${prefixTag}يجب ضبط رقم المنبه / المدرسة قبل إرسال أي إشعار.`, true);
         return null;
       }
 
@@ -696,7 +711,16 @@
       }
 
       const pin = String(parsed.pin || parsed.codePin || parsed.accessPin || usedPin || activeSchoolNum).trim();
-      return { url: parsed.url || parsed.link, ref: parsed.ref || "", pin, schoolNum: activeSchoolNum, sourceEmail };
+      return {
+        url: parsed.url || parsed.link,
+        ref: parsed.ref || "",
+        pin,
+        schoolNum: activeSchoolNum,
+        sourceEmail,
+        parentEmail: parsed.parentEmail || parsed.parent_email || "",
+        studentName: parsed.studentName || parsed.student_name || parsed.ref || "",
+        status: parsed.status || "دخول"
+      };
     }
 
     function extractDriveFileId(rawCandidate) {
@@ -753,9 +777,6 @@
     const loginForm = document.getElementById("auth-login-form");
     const signupForm = document.getElementById("auth-signup-form");
     const formsWrapper = document.getElementById("auth-forms-wrapper");
-    const roleMaleBtn = document.getElementById("btn-role-male");
-    const roleFemaleBtn = document.getElementById("btn-role-female");
-    const roleInput = document.getElementById("signup-role");
 
     window.wadiaaDirSetAuthModalOpen = (isOpen) => {
       if (!modal) return;
@@ -764,16 +785,6 @@
     };
     window.wadiaaDirSetAuthFormsVisible = (isVisible) => formsWrapper && formsWrapper.classList.toggle("hidden-view", !isVisible);
 
-    function setRole(role) {
-      const isFemale = role === "director_female";
-      roleInput.value = isFemale ? "director_female" : "director_male";
-      roleMaleBtn.classList.toggle("active", !isFemale);
-      roleFemaleBtn.classList.toggle("active", isFemale);
-      syncRoleLabels(roleInput.value, Boolean(window.__wadiaaDirSignedIn));
-    }
-
-    roleMaleBtn.addEventListener("click", () => setRole("director_male"));
-    roleFemaleBtn.addEventListener("click", () => setRole("director_female"));
     openBtn.addEventListener("click", () => window.wadiaaDirSetAuthModalOpen(true));
     closeBtn.addEventListener("click", () => window.wadiaaDirSetAuthModalOpen(false));
     modal.addEventListener("click", (e) => { if (e.target === modal) window.wadiaaDirSetAuthModalOpen(false); });
@@ -819,7 +830,7 @@
         const res = await window.wadiaaDirUpdateProfileMeta?.({
           firstName: String(editFirstNameInput?.value || "").trim(),
           lastName: String(editLastNameInput?.value || "").trim(),
-          role: normalizeRoleCode(editRoleSelect?.value),
+          role: "attendance_alarm",
           schoolNum: String(editSchoolInput?.value || "").replace(/[^0-9]/g, "").trim()
         });
         if (res && res.ok) {
@@ -920,7 +931,7 @@
 
     function promptAuthRequired() {
       stopCameraTracks();
-      if (window.__wadiaaDirRoleBlocked) showScanFeedback("هذا التطبيق مخصص للمدير (ة)", true);
+      if (window.__wadiaaDirRoleBlocked) showScanFeedback("هذا التطبيق مخصص لحساب منبه الحضور والأمان فقط", true);
       else if (window.__wadiaaDirSignedIn && !window.__wadiaaDirEmailVerified) showScanFeedback("يجب تأكيد البريد الإلكتروني أولاً.", true);
       else if (window.__wadiaaDirSignedIn && !window.__wadiaaDirProfileReady) showScanFeedback("جاري مزامنة بيانات الحساب", false);
       else showScanFeedback("يرجى تسجيل الدخول أولاً.", true);
@@ -952,6 +963,19 @@
           return false;
         }
         openTransientFilePage(viewUrl, rawQrValue, decrypted, sessionId);
+
+        if (decrypted.parentEmail) {
+          const now = new Date();
+          const time = now.toLocaleTimeString("ar-DZ", { hour: "2-digit", minute: "2-digit" });
+          const date = decrypted.status === "خروج" ? now.toLocaleDateString("ar-DZ") : "";
+          sendAttendanceEmailNotification({
+            parentEmail: decrypted.parentEmail,
+            studentName: decrypted.studentName,
+            status: decrypted.status,
+            time,
+            date
+          });
+        }
         return true;
       } finally { isVerifyingScan = false; }
     }
@@ -1063,7 +1087,7 @@
     const SCHOOL_TEACHERS_COLLECTION = "school_teachers";
     const SOURCE_CONFIG_DOC = doc(db, "config", "generator_source");
 
-    const MSG_SCHOOL_TAKEN = "هذا الرقم مفعل مع مدرسة أخرى.";
+    const MSG_SCHOOL_TAKEN = "هذا الرقم محجوز لحساب منبه آخر ولا يمكن استعماله حتى يُحذف حسابه نهائياً.";
 
     setPersistence(auth, browserLocalPersistence).catch(() => {});
 
@@ -1186,17 +1210,12 @@
     function showAuthMsg(text, isError) {
       authMsg.textContent = text;
       authMsg.className = isError ? "error" : "success";
-      if (isError) console.error("[WADIAA Director Auth]", text);
+      if (isError) console.error("[WADIAA Alarm Auth]", text);
     }
 
     function normalizeEmailKey(email) { return String(email || "").trim().toLowerCase(); }
     function cleanSchoolNum(val) { return String(val || "").replace(/[^0-9]/g, "").trim(); }
     function cleanText(val) { return String(val || "").trim().replace(/\s+/g, " "); }
-    function normalizeRoleCode(role) {
-      const val = String(role || "").trim().toLowerCase();
-      if (val === "director_female" || val === "female" || val === "مديرة") return "director_female";
-      return "director_male";
-    }
 
     function formatAuthError(err, fallbackPrefix) {
       const code = String(err?.code || "");
@@ -1245,10 +1264,10 @@
       manualLogoutInProgress = true;
       try { await signOut(auth); } catch (_) {}
       manualLogoutInProgress = false;
-      setAccountStatusUI(false, false, "الحساب");
+      setAccountStatusUI(false, false, "منبه الحضور والأمان");
       sessionBox.classList.add("hidden-view");
       window.wadiaaDirSetAuthFormsVisible(true);
-      showAuthMsg(message || "هذا التطبيق مخصص للمدير (ة)", true);
+      showAuthMsg(message || "هذا التطبيق مخصص لحساب منبه الحضور والأمان فقط", true);
     }
 
     function setAccountStatusUI(isSignedIn, isVerified, labelText) {
@@ -1263,7 +1282,7 @@
 
     async function precheckSchoolAvailabilityBeforeSignup(schoolNum, emailKey) {
       const clean = cleanSchoolNum(schoolNum);
-      if (!clean) return { ok: false, message: "أدخل رقم المدرسة أولاً." };
+      if (!clean) return { ok: false, message: "أدخل رقم المنبه / المدرسة أولاً." };
       try {
         const lockSnap = await getDoc(doc(db, DIRECTOR_LOCKS_COLLECTION, clean));
         if (lockSnap.exists()) {
@@ -1281,23 +1300,29 @@
         if (err && err.code === "permission-denied") {
           return { ok: true, deferred: true };
         }
-        return { ok: false, message: "تعذر التحقق من توفر رقم المدرسة: " + (err?.code || err?.message || "unknown") };
+        return { ok: false, message: "تعذر التحقق من توفر رقم المنبه: " + (err?.code || err?.message || "unknown") };
       }
     }
 
-    async function claimOrUpdateDirectorSchoolLock(uid, email, role, nextSchoolNum, prevSchoolNum = "") {
+    async function claimOrUpdateDirectorSchoolLock(uid, email, nextSchoolNum, prevSchoolNum = "") {
       const cleanNext = cleanSchoolNum(nextSchoolNum);
       const cleanPrev = cleanSchoolNum(prevSchoolNum);
-      if (!cleanNext) return { ok: false, reason: "missing_school", message: "أدخل رقم المدرسة أولاً." };
+      if (!cleanNext) return { ok: false, reason: "missing_school", message: "أدخل رقم المنبه / المدرسة أولاً." };
 
       try {
         await runTransaction(db, async (tx) => {
           const nextRef = doc(db, DIRECTOR_LOCKS_COLLECTION, cleanNext);
           const nextSnap = await tx.get(nextRef);
-          if (nextSnap.exists() && String((nextSnap.data() || {}).uid || "") !== uid) {
-            const err = new Error("SCHOOL_LOCKED");
-            err.code = "school-already-locked";
-            throw err;
+          if (nextSnap.exists()) {
+            const lockData = nextSnap.data() || {};
+            const ownerUid = String(lockData.uid || "");
+            const ownerEmail = normalizeEmailKey(lockData.email || "");
+            const currentEmail = normalizeEmailKey(email);
+            if ((ownerUid && ownerUid !== uid) || (ownerEmail && ownerEmail !== currentEmail)) {
+              const err = new Error("SCHOOL_LOCKED");
+              err.code = "school-already-locked";
+              throw err;
+            }
           }
           if (cleanPrev && cleanPrev !== cleanNext) {
             const prevRef = doc(db, DIRECTOR_LOCKS_COLLECTION, cleanPrev);
@@ -1310,7 +1335,7 @@
             uid,
             email: normalizeEmailKey(email),
             schoolNum: cleanNext,
-            role: normalizeRoleCode(role),
+            role: "attendance_alarm",
             verified: true,
             updatedAt: Date.now()
           }, { merge: true });
@@ -1318,7 +1343,7 @@
         return { ok: true };
       } catch (err) {
         if (err && err.code === "permission-denied") {
-          return { ok: false, reason: "permission-denied", message: "تعذر حجز رقم المدرسة بسبب الصلاحيات." };
+          return { ok: false, reason: "permission-denied", message: "تعذر حجز رقم المنبه بسبب الصلاحيات." };
         }
         if (err && err.code === "school-already-locked") {
           return { ok: false, reason: "locked", message: MSG_SCHOOL_TAKEN };
@@ -1326,7 +1351,7 @@
         return {
           ok: false,
           reason: err?.code || "tx_error",
-          message: "تعذر حجز رقم المدرسة (" + (err?.code || err?.message || "unknown") + ")."
+          message: "تعذر حجز رقم المنبه (" + (err?.code || err?.message || "unknown") + ")."
         };
       }
     }
@@ -1340,7 +1365,7 @@
         schoolNum,
         firstName: cleanText(profile.firstName),
         lastName: cleanText(profile.lastName),
-        role: normalizeRoleCode(profile.role),
+        role: "attendance_alarm",
         emailVerified: true,
         updatedAt: Date.now()
       }, { merge: true });
@@ -1352,31 +1377,30 @@
       catch (_) { return false; }
     };
 
-    window.wadiaaDirUpdateProfileMeta = async ({ firstName, lastName, role, schoolNum }) => {
+    window.wadiaaDirUpdateProfileMeta = async ({ firstName, lastName, schoolNum }) => {
       if (!currentAuthUser) return { ok: false, message: "يرجى تسجيل الدخول أولاً." };
       const uid = currentAuthUser.uid;
       const uidLocalKey = "wadiaa_dir_profile_" + uid;
       const cached = JSON.parse(localStorage.getItem(uidLocalKey) || "{}");
       const nextFirst = firstName !== undefined ? cleanText(firstName) : cleanText(cached.firstName);
       const nextLast = lastName !== undefined ? cleanText(lastName) : cleanText(cached.lastName);
-      const nextRole = normalizeRoleCode(role !== undefined ? role : cached.role);
       const nextSchool = schoolNum !== undefined ? cleanSchoolNum(schoolNum) : cleanSchoolNum(cached.schoolNum);
       const prevSchool = cleanSchoolNum(cached.schoolNum);
 
-      if (!nextSchool) return { ok: false, message: "رقم المدرسة مطلوب." };
+      if (!nextSchool) return { ok: false, message: "رقم المنبه / المدرسة مطلوب." };
       if (!currentAuthUser.emailVerified) {
         return { ok: false, message: "يجب تأكيد البريد الإلكتروني أولاً." };
       }
 
       try {
-        const lockRes = await claimOrUpdateDirectorSchoolLock(uid, currentAuthUser.email, nextRole, nextSchool, prevSchool);
+        const lockRes = await claimOrUpdateDirectorSchoolLock(uid, currentAuthUser.email, nextSchool, prevSchool);
         if (!lockRes.ok) return lockRes;
 
         const updated = {
           ...cached,
           firstName: nextFirst,
           lastName: nextLast,
-          role: nextRole,
+          role: "attendance_alarm",
           schoolNum: nextSchool,
           needsSync: false,
           isVerified: true,
@@ -1390,7 +1414,7 @@
           email: normalizeEmailKey(currentAuthUser.email),
           firstName: nextFirst,
           lastName: nextLast,
-          role: nextRole,
+          role: "attendance_alarm",
           schoolNum: nextSchool,
           appRole: "director",
           emailVerified: true,
@@ -1409,11 +1433,11 @@
       const emailKey = normalizeEmailKey(user.email);
       const uidLocalKey = "wadiaa_dir_profile_" + user.uid;
       const draft = preferredProfile || JSON.parse(sessionStorage.getItem("wadiaa_pending_dir_draft_" + user.uid) || "{}");
-      let cloudSchool = "", firstName = cleanText(draft.firstName), lastName = cleanText(draft.lastName), role = normalizeRoleCode(draft.role);
+      let cloudSchool = "", firstName = cleanText(draft.firstName), lastName = cleanText(draft.lastName);
       let needsSync = false;
 
       if (await isAccountRegisteredAsTeacher(user.uid)) {
-        return blockAndSignOutRoleConflict("هذا التطبيق مخصص للمدير (ة)");
+        return blockAndSignOutRoleConflict("هذا التطبيق مخصص لحساب منبه الحضور والأمان فقط");
       }
 
       try {
@@ -1421,44 +1445,42 @@
         if (snap.exists()) {
           const d = snap.data() || {};
           if (d.appRole === "teacher" || ["male", "female", "teacher"].includes(String(d.role || "").toLowerCase())) {
-            return blockAndSignOutRoleConflict("هذا التطبيق مخصص للمدير (ة)");
+            return blockAndSignOutRoleConflict("هذا التطبيق مخصص لحساب منبه الحضور والأمان فقط");
           }
           cloudSchool = cleanSchoolNum(d.schoolNum);
           firstName = firstName || cleanText(d.firstName);
           lastName = lastName || cleanText(d.lastName);
-          role = normalizeRoleCode(d.role || role);
         } else {
           needsSync = true;
         }
       } catch (err) {
         needsSync = true;
         if (err && err.code === "permission-denied") {
-          return blockAndSignOutRoleConflict("هذا التطبيق مخصص للمدير (ة)");
+          return blockAndSignOutRoleConflict("هذا التطبيق مخصص لحساب منبه الحضور والأمان فقط");
         }
-        showAuthMsg("تعذر قراءة ملف المدير (ة): " + (err.code || err.message), true);
+        showAuthMsg("تعذر قراءة ملف المنبه: " + (err.code || err.message), true);
       }
 
       const cached = JSON.parse(localStorage.getItem(uidLocalKey) || "{}");
       const schoolNum = cloudSchool || cleanSchoolNum(draft.schoolNum) || cleanSchoolNum(cached.schoolNum) || cleanSchoolNum(localStorage.getItem("wadiaa_dir_school_num_v1"));
       firstName = firstName || cleanText(cached.firstName);
       lastName = lastName || cleanText(cached.lastName);
-      role = normalizeRoleCode(draft.role || cached.role || role);
 
       if (!user.emailVerified) {
         try {
           await setDoc(doc(db, DIRECTOR_USERS_COLLECTION, user.uid), {
             uid: user.uid, email: emailKey, schoolNum,
-            firstName, lastName, role, appRole: "director", emailVerified: false, updatedAt: Date.now()
+            firstName, lastName, role: "attendance_alarm", appRole: "director", emailVerified: false, updatedAt: Date.now()
           }, { merge: true });
         } catch (_) {}
-        return window.wadiaaDirSyncProfile({ schoolNum, firstName, lastName, role, needsSync: true, isVerified: false, isSignedIn: true });
+        return window.wadiaaDirSyncProfile({ schoolNum, firstName, lastName, role: "attendance_alarm", needsSync: true, isVerified: false, isSignedIn: true });
       }
 
       try { await user.getIdToken(true); } catch (_) {}
 
       let lockOk = false;
       if (schoolNum) {
-        const lockRes = await claimOrUpdateDirectorSchoolLock(user.uid, emailKey, role, schoolNum, "");
+        const lockRes = await claimOrUpdateDirectorSchoolLock(user.uid, emailKey, schoolNum, "");
         if (!lockRes.ok) {
           needsSync = true;
           showAuthMsg(lockRes.message, true);
@@ -1472,7 +1494,7 @@
       try {
         await setDoc(doc(db, DIRECTOR_USERS_COLLECTION, user.uid), {
           uid: user.uid, email: emailKey, schoolNum,
-          firstName, lastName, role, appRole: "director", emailVerified: true,
+          firstName, lastName, role: "attendance_alarm", appRole: "director", emailVerified: true,
           schoolVerified: lockOk, updatedAt: Date.now()
         }, { merge: true });
         await setDoc(doc(db, DIRECTOR_DIRECTORY_COLLECTION, emailKey), {
@@ -1480,16 +1502,16 @@
         }, { merge: true });
       } catch (err) {
         needsSync = true;
-        showAuthMsg("تعذر تحديث ملف المدير (ة): " + (err.code || err.message), true);
+        showAuthMsg("تعذر تحديث ملف المنبه: " + (err.code || err.message), true);
       }
 
-      const finalProfile = { schoolNum, firstName, lastName, role, needsSync, isVerified: true, isSignedIn: true };
+      const finalProfile = { schoolNum, firstName, lastName, role: "attendance_alarm", needsSync, isVerified: true, isSignedIn: true };
       localStorage.setItem(uidLocalKey, JSON.stringify(finalProfile));
       window.wadiaaDirSyncProfile(finalProfile);
 
       if (schoolNum && lockOk) {
         try { await syncSchoolDirectorRecord(user.uid, finalProfile); }
-        catch (err) { showAuthMsg("تحذير مزامنة مدرسة المدير (ة): " + (err.code || err.message), true); }
+        catch (err) { showAuthMsg("تحذير مزامنة سجل المنبه: " + (err.code || err.message), true); }
       }
       if (!needsSync) sessionStorage.removeItem("wadiaa_pending_dir_draft_" + user.uid);
     }
@@ -1509,13 +1531,13 @@
     signupForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       window.__wadiaaDirRoleBlocked = false;
-      const role = normalizeRoleCode(document.getElementById("signup-role").value);
+      const role = "attendance_alarm";
       const firstName = cleanText(document.getElementById("signup-first-name").value);
       const lastName = cleanText(document.getElementById("signup-last-name").value);
       const schoolNum = cleanSchoolNum(document.getElementById("signup-school-num").value);
       const email = normalizeEmailKey(document.getElementById("signup-email").value);
       const password = document.getElementById("signup-password").value;
-      if (!schoolNum) return showAuthMsg("أدخل رقم المدرسة أولاً.", true);
+      if (!schoolNum) return showAuthMsg("أدخل رقم المنبه / المدرسة أولاً.", true);
       if (password !== document.getElementById("signup-password-confirm").value) return showAuthMsg("كلمتا المرور غير متطابقتين.", true);
 
       signupSubmitBtn.disabled = true;
@@ -1598,7 +1620,7 @@
       window.wadiaaDirSyncProfile(null);
       await signOut(auth);
       manualLogoutInProgress = false;
-      setAccountStatusUI(false, false, "الحساب");
+      setAccountStatusUI(false, false, "منبه الحضور والأمان");
       sessionBox.classList.add("hidden-view");
       window.wadiaaDirSetAuthFormsVisible(true);
     });
@@ -1651,13 +1673,13 @@
 
         clearLocalSessionCache(uid);
         window.wadiaaDirSyncProfile(null);
-        setAccountStatusUI(false, false, "الحساب");
+        setAccountStatusUI(false, false, "منبه الحضور والأمان");
         manualLogoutInProgress = false;
 
         showAuthMsg(
           firestoreCleanupWarning
             ? `تم حذف الحساب نهائياً، لكن تعذر تنظيف بعض السجلات (${firestoreCleanupWarning}).`
-            : "تم حذف الحساب نهائياً وتحرير رقم المدرسة للإدخال اليدوي.",
+            : "تم حذف الحساب نهائياً وتحرير رقم المنبه للإدخال اليدوي.",
           Boolean(firestoreCleanupWarning)
         );
       } catch (err) {
@@ -1688,7 +1710,7 @@
         if (cachedUidProfile) {
           window.wadiaaDirSyncProfile({ ...cachedUidProfile, isSignedIn: true });
         } else {
-          syncRoleLabels("director_male", true);
+          syncRoleLabels(true);
         }
         const syncPromise = (async () => {
           try {
@@ -1719,7 +1741,7 @@
         verifyAlertBox.style.display = "none";
         if (deletePasswordPanel) deletePasswordPanel.style.display = "none";
         window.wadiaaDirSetAuthFormsVisible(true);
-        setAccountStatusUI(false, false, "الحساب");
+        setAccountStatusUI(false, false, "منبه الحضور والأمان");
       }
     });
   </script>
